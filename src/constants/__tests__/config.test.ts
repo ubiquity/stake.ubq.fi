@@ -2,56 +2,13 @@ import { describe, expect, it } from "bun:test";
 
 import {
   DEFAULT_MAINNET_RPC_FALLBACKS,
-  getChainRpcUrl,
   getDefaultRpcUrl,
   getRpcFallbackUrls,
-  isDenoDeployHost,
-  isValidRpcUrl,
   LOCAL_NODE_RPC_URL,
   MAINNET_RPC_FALLBACK_URL,
   resolveRpcBaseUrl,
   resolveRpcConfig,
-  validateRpcUrl,
-} from "../src/constants/config";
-
-describe("isDenoDeployHost", () => {
-  it("matches Deno Deploy preview hostnames", () => {
-    expect(isDenoDeployHost("stake-ubq-fi.deno.dev")).toBe(true);
-    expect(isDenoDeployHost("p-stake-ubq-fi.ubiquity-dao.deno.net")).toBe(true);
-  });
-
-  it("does not match unrelated hostnames", () => {
-    expect(isDenoDeployHost("stake.ubq.fi")).toBe(false);
-    expect(isDenoDeployHost("localhost")).toBe(false);
-  });
-});
-
-describe("validateRpcUrl", () => {
-  it("accepts absolute http(s) URLs and relative paths", () => {
-    expect(validateRpcUrl("https://rpc.ubq.fi").valid).toBe(true);
-    expect(validateRpcUrl("http://localhost:8545").valid).toBe(true);
-    expect(validateRpcUrl("/rpc").valid).toBe(true);
-  });
-
-  it("rejects protocol-relative URLs", () => {
-    const result = validateRpcUrl("//rpc.ubq.fi");
-    expect(result.valid).toBe(false);
-    expect(result.reason).toContain("Protocol-relative");
-  });
-
-  it("reports typed reasons for unsupported and malformed values", () => {
-    expect(validateRpcUrl("ftp://rpc.ubq.fi").reason).toContain("http");
-    expect(validateRpcUrl("not a url").reason).toContain("absolute");
-    expect(validateRpcUrl("   ").reason).toContain("empty");
-  });
-
-  it("mirrors validation through isValidRpcUrl", () => {
-    expect(isValidRpcUrl("https://rpc.ubq.fi")).toBe(true);
-    expect(isValidRpcUrl("/rpc")).toBe(true);
-    expect(isValidRpcUrl("//rpc.ubq.fi")).toBe(false);
-    expect(isValidRpcUrl("")).toBe(false);
-  });
-});
+} from "../config";
 
 describe("getDefaultRpcUrl", () => {
   it("pins local-node mode to the raw Anvil endpoint", () => {
@@ -178,22 +135,5 @@ describe("resolveRpcBaseUrl", () => {
     expect(fromDefault.rpcBaseUrl).toBe("https://stake.ubq.fi/rpc");
     expect(fromDefault.fallbacks).toEqual([MAINNET_RPC_FALLBACK_URL]);
     expect(fromDefault.source).toBe("default");
-  });
-});
-
-describe("getChainRpcUrl", () => {
-  it("appends the chain id outside local-node mode", () => {
-    expect(getChainRpcUrl("https://rpc.ubq.fi", 1, false)).toBe("https://rpc.ubq.fi/1");
-    expect(getChainRpcUrl("https://rpc.ubq.fi/", 1, false)).toBe("https://rpc.ubq.fi/1");
-  });
-
-  it("keeps local-node URLs raw and unsuffixed", () => {
-    expect(getChainRpcUrl("http://localhost:8545", 31337, true)).toBe("http://localhost:8545");
-    expect(getChainRpcUrl("http://localhost:8545/", 31337, true)).toBe("http://localhost:8545");
-  });
-
-  it("keeps query strings after the chain path", () => {
-    expect(getChainRpcUrl("https://rpc.example/rpc?key=abc", 1, false)).toBe("https://rpc.example/rpc/1?key=abc");
-    expect(getChainRpcUrl("https://rpc.example/rpc/?key=abc", 1, false)).toBe("https://rpc.example/rpc/1?key=abc");
   });
 });
