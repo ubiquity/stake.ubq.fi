@@ -43,6 +43,10 @@ export function validateRpcUrl(value: string): RpcUrlValidation {
     return { valid: false, reason: "Protocol-relative RPC URLs are not supported" };
   }
 
+  if (/[\s\\]/.test(trimmed)) {
+    return { valid: false, reason: "RPC URL must be an absolute http(s) URL or a relative path without whitespace or backslashes" };
+  }
+
   if (trimmed.startsWith("/")) {
     return { valid: true };
   }
@@ -51,6 +55,12 @@ export function validateRpcUrl(value: string): RpcUrlValidation {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return { valid: false, reason: `RPC URL must use http or https, received "${parsed.protocol}"` };
+    }
+    if (!/^https?:\/\/[^/]/i.test(trimmed)) {
+      return { valid: false, reason: "RPC URL must be an absolute http(s) URL with a host" };
+    }
+    if (parsed.username || parsed.password) {
+      return { valid: false, reason: "RPC URL must not contain embedded credentials" };
     }
     return { valid: true };
   } catch {
@@ -73,7 +83,7 @@ export const normalizeRpcBaseUrl = (value: string): string => {
  */
 export function getChainRpcUrl(rpcUrl: string, chainId: number, localNode = isLocalNode): string {
   const [base, suffix] = splitUrlSuffix(normalizeRpcBaseUrl(rpcUrl));
-  return localNode ? `${base}${suffix}` : `${base}/${chainId}${suffix}`;
+  return localNode ? `${base}${suffix}` : `${base === "/" ? "" : base}/${chainId}${suffix}`;
 }
 
 export const getDefaultRpcUrl = (mode: string, origin: string, hostname: string): string => {
@@ -117,12 +127,12 @@ export function resolveRpcConfig(params: ResolveRpcConfigParams): RpcConfigResol
 
   if (mode === "local-node") {
     if (envRpcUrl && normalizeRpcBaseUrl(envRpcUrl) !== LOCAL_NODE_RPC_URL) {
-      emitWarning(`[rpc-config] Ignoring VITE_RPC_URL "${envRpcUrl}" because local-node mode is pinned to "${LOCAL_NODE_RPC_URL}".`);
+      emitWarning(`[rpc-config] Ignoring VITE_RPC_URL because local-node mode is pinned to "${LOCAL_NODE_RPC_URL}".`);
     }
     return { rpcUrl: LOCAL_NODE_RPC_URL, fallbackRpcUrls: [], warnings, source: "default" };
   }
 
-  if (envRpcUrl) {
+  if (envRpcUrl !== undefined) {
     const validation = validateRpcUrl(envRpcUrl);
     if (validation.valid) {
       const rpcUrl = normalizeRpcBaseUrl(envRpcUrl);
@@ -131,7 +141,7 @@ export function resolveRpcConfig(params: ResolveRpcConfigParams): RpcConfigResol
 
     const defaultRpcUrl = getDefaultRpcUrl(mode, origin, hostname);
     emitWarning(
-      `[rpc-config] Ignoring invalid VITE_RPC_URL "${envRpcUrl}": ${validation.reason ?? "unknown validation error"}. Falling back to "${defaultRpcUrl}".`
+      `[rpc-config] Ignoring invalid VITE_RPC_URL: ${validation.reason ?? "unknown validation error"}. Falling back to "${defaultRpcUrl}".`
     );
     const fallbackUrl = normalizeRpcBaseUrl(defaultRpcUrl);
     return { rpcUrl: fallbackUrl, fallbackRpcUrls: getRpcFallbackUrls(fallbackUrl, mode), warnings, source: "default" };

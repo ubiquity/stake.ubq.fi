@@ -90,6 +90,44 @@ describe("initializeRpcRuntime", () => {
     expect(state.resolvedRpcUrl).toBe(LOCAL_NODE_RPC_URL);
   });
 
+  it("keeps local-node checks on Anvil even when it is unavailable and public candidates are supplied", async () => {
+    const probed: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      probed.push(String(input));
+      throw new TypeError("Connection refused");
+    }) as typeof fetch;
+
+    const state = await initializeRpcRuntime({
+      localNode: true,
+      candidates: ["https://public.example", LOCAL_NODE_RPC_URL],
+      fetcher,
+    });
+
+    expect(probed).toEqual([LOCAL_NODE_RPC_URL]);
+    expect(state.resolvedRpcUrl).toBe(LOCAL_NODE_RPC_URL);
+    expect(state.lastStatus).toBe("unreachable");
+    expect(state.recentErrorCount).toBe(1);
+    expect(state.initialized).toBe(true);
+  });
+
+  it("advances to a fallback when a primary probe ignores abort", async () => {
+    const fetcher = ((input: RequestInfo | URL) =>
+      String(input).startsWith("https://primary.example")
+        ? new Promise<Response>(() => {})
+        : Promise.resolve(jsonResponse({ result: "0x1" }))) as typeof fetch;
+
+    const state = await initializeRpcRuntime({
+      candidates: ["https://primary.example", "https://fallback.example"],
+      localNode: false,
+      fetcher,
+    });
+
+    expect(state.resolvedRpcUrl).toBe("https://fallback.example");
+    expect(state.lastStatus).toBe("healthy");
+    expect(state.recentErrorCount).toBe(1);
+    expect(state.initialized).toBe(true);
+  });
+
   it("probes the configured primary by default", async () => {
     const probed: string[] = [];
     const fetcher = (async (input: RequestInfo | URL) => {

@@ -1,10 +1,12 @@
-import { type Address, BaseError, parseUnits } from "viem";
+import { useRef } from "react";
+import { type Address, parseUnits } from "viem";
 import { useReadContract, useWriteContract, usePublicClient } from "wagmi";
 import { waitForTransactionReceipt } from "viem/actions";
 import { stakingContract } from "../constants/contracts";
 import erc20Abi from "../abis/erc20";
 import { toValidAddress } from "../utils";
-import { useStatusMessageDispatch } from "../context/status-message";
+import { useToast } from "../ui/toast";
+import { runTransaction } from "../utils/transaction-feedback";
 
 interface UseStakingParams {
   poolId: bigint;
@@ -18,13 +20,15 @@ interface UseStakingParams {
       }
     | undefined;
   isConnected: boolean;
-  onTransactionComplete: () => void;
+  onTransactionComplete: () => void | Promise<unknown>;
 }
 
 export const useStaking = ({ poolId, userAddress, lpToken, isConnected, onTransactionComplete }: UseStakingParams) => {
   const validUserAddress = toValidAddress(userAddress);
   const publicClient = usePublicClient();
-  const statusMessageDispatch = useStatusMessageDispatch();
+  const { toast } = useToast();
+  const inFlight = useRef(false);
+  const { writeContractAsync } = useWriteContract();
 
   const userInfo = useReadContract({
     ...stakingContract,
@@ -56,112 +60,54 @@ export const useStaking = ({ poolId, userAddress, lpToken, isConnected, onTransa
     query: { enabled: isConnected && !!userAddress && !!lpToken?.address },
   });
 
-  const handleSuccess = async (hash: `0x${string}`, successMessage?: string) => {
-    if (!publicClient) {
-      statusMessageDispatch({ type: "setError", message: "No public client available" });
-      return;
-    }
-
-    try {
-      const receipt = await waitForTransactionReceipt(publicClient, { hash });
-      statusMessageDispatch({ type: "setSuccess", message: receipt.status === "success" ? successMessage || "Transaction confirmed" : "Transaction reverted" });
-    } catch (error) {
-      statusMessageDispatch({ type: "setError", message: error instanceof Error ? error.message : "Transaction failed" });
-    }
-  };
-
-  const handleError = (error: unknown, errorMessagePrefix?: string) => {
-    const message = error instanceof BaseError ? error.shortMessage || error.message : error instanceof Error ? error.message : "An unknown error occurred";
-    statusMessageDispatch({ type: "setError", message: `${errorMessagePrefix ? errorMessagePrefix + ": " : ""}${message}` });
-  };
-
-  const { writeContract } = useWriteContract({
-    mutation: {
-      onSuccess: (hash) => handleSuccess(hash),
-      onError: (error) => handleError(error),
-      onSettled: () => onTransactionComplete(),
-    },
-  });
-
-  const executeStake = (amount: string) => {
-    if (!lpToken) {
-      statusMessageDispatch({ type: "setError", message: "LP token information not available" });
-      return;
-    }
-    statusMessageDispatch({ type: "clear" });
-    writeContract(
-      {
-        ...stakingContract,
-        functionName: "stake",
-        args: [poolId, parseUnits(amount, lpToken.decimals)],
+  const execute = (label: string, successMessage: string, submit: () => Promise<`0x${string}`>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    void runTransaction({
+      toast,
+      label,
+      successMessage,
+      submit: () => {
+        if (!isConnected || !userAddress) throw new Error("Connect your wallet and try again.");
+        if (!publicClient) throw new Error("No RPC connection available. Check your connection and try again.");
+        return submit();
       },
-      {
-        onSuccess: (hash) => handleSuccess(hash, "Staked and claimed rewards successfully"),
-      }
-    );
-  };
-
-  const executeUnstake = (amount: string) => {
-    if (!lpToken) {
-      statusMessageDispatch({ type: "setError", message: "LP token information not available" });
-      return;
-    }
-    statusMessageDispatch({ type: "clear" });
-    writeContract(
-      {
-        ...stakingContract,
-        functionName: "unstake",
-        args: [poolId, parseUnits(amount, lpToken.decimals)],
+      waitForReceipt: (hash) => waitForTransactionReceipt(publicClient!, { hash }),
+      onComplete: () => {
+        inFlight.current = false;
+        return onTransactionComplete();
       },
-      {
-        onSuccess: (hash) => handleSuccess(hash, "Unstaked and claimed rewards successfully"),
-        onError: (error) => handleError(error, "Failed to unstake"),
-      }
+    });
+  };
+
+  const parseAmount = (amount: string) => {
+    if (!lpToken) throw new Error("LP token information unavailable. Refresh and try again.");
+    const parsed = parseUnits(amount, lpToken.decimals);
+    if (parsed <= 0n) throw new Error("Enter a positive amount and try again.");
+    return parsed;
+  };
+
+  const executeStake = (amount: string) =>
+    execute("Stake", "Staked and claimed rewards successfully", () =>
+      writeContractAsync({ ...stakingContract, functionName: "stake", args: [poolId, parseAmount(amount)] })
     );
-  };
 
-  const executeClaim = () => {
-    statusMessageDispatch({ type: "clear" });
-    writeContract(
-      {
-        ...stakingContract,
-        functionName: "unstake",
-        args: [poolId, 0n],
-      },
-      {
-        onSuccess: (hash) => handleSuccess(hash, "Claimed rewards successfully"),
-        onError: (error) => handleError(error, "Failed to claim rewards"),
-      }
+  const executeUnstake = (amount: string) =>
+    execute("Unstake", "Unstaked and claimed rewards successfully", () =>
+      writeContractAsync({ ...stakingContract, functionName: "unstake", args: [poolId, parseAmount(amount)] })
     );
-  };
 
-  const executeApprove = (amount: string) => {
-    if (!lpToken) {
-      statusMessageDispatch({ type: "setError", message: "LP token information not available" });
-      return;
-    }
+  const executeClaim = () =>
+    execute("Reward claim", "Claimed rewards successfully", () => writeContractAsync({ ...stakingContract, functionName: "unstake", args: [poolId, 0n] }));
 
-    statusMessageDispatch({ type: "clear" });
-    writeContract(
-      {
-        abi: erc20Abi,
-        address: lpToken.address,
-        functionName: "approve",
-        args: [stakingContract.address, parseUnits(amount, lpToken.decimals)],
-      },
-      {
-        onSuccess: (hash) => handleSuccess(hash, "Approved successfully"),
-        onError: (error) => handleError(error, "Failed to approve"),
-      }
-    );
-  };
+  const executeApprove = (amount: string) =>
+    execute("Approval", "Approved successfully", () => {
+      const value = parseAmount(amount);
+      return writeContractAsync({ abi: erc20Abi, address: lpToken!.address, functionName: "approve", args: [stakingContract.address, value] });
+    });
 
-  const refetchAll = () => {
-    userInfo.refetch();
-    pendingRewards.refetch();
-    allowance.refetch();
-    balance.refetch();
-  };
+  const refetchAll = () =>
+    Promise.all(isConnected && userAddress ? [userInfo.refetch(), pendingRewards.refetch(), ...(lpToken ? [allowance.refetch(), balance.refetch()] : [])] : []);
 
   return {
     data: { userInfo, pendingRewards, allowance, balance },

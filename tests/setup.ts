@@ -1,5 +1,6 @@
-import { afterEach } from "bun:test";
+import { afterEach, expect } from "bun:test";
 import { JSDOM } from "jsdom";
+import * as matchers from "@testing-library/jest-dom/matchers";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -8,6 +9,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 
 const win = dom.window as unknown as Window & typeof globalThis;
 const globals: Record<string, unknown> = {
+  IS_REACT_ACT_ENVIRONMENT: true,
   window: win,
   self: win,
   document: win.document,
@@ -40,6 +42,8 @@ for (const [key, value] of Object.entries(globals)) {
     writable: true,
   });
 }
+
+expect.extend(matchers);
 
 const { cleanup } = await import("@testing-library/react");
 

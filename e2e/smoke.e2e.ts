@@ -1,33 +1,40 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
+import { type AppServer, startServer } from "./fixtures/server";
 
-/** Keeps the smoke suite offline: JSON-RPC providers plus the WalletConnect/Reown hosts a wallet connector could reach. */
-const BLOCKED_ROUTES = [
-  // Origin-relative production proxy (used when VITE_RPC_URL is unset) and the configured public fallback.
-  "**/rpc/**",
-  "https://rpc.ubq.fi/**",
-  // WalletConnect/Reown relay, verify, explorer, pulse and dashboard endpoints.
-  "**/*walletconnect.com/**",
-  "**/*walletconnect.org/**",
-  "**/*web3modal.com/**",
-  "**/*web3modal.org/**",
-  "**/*reown.com/**",
-];
+const test = base.extend<object, { appServer: AppServer }>({
+  appServer: [
+    // Playwright requires destructuring here, even though no built-in worker fixture is needed.
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use, workerInfo) => {
+      const server = await startServer(workerInfo.project.use.baseURL!);
+      try {
+        await use(server);
+      } finally {
+        await server.stop();
+      }
+    },
+    { scope: "worker", timeout: 180_000 },
+  ],
+});
 
-async function blockNoisyNetworkCalls(page: Page) {
-  await Promise.all(BLOCKED_ROUTES.map((url) => page.route(url, (route) => route.abort())));
-}
+test.beforeAll(({ appServer }) => {
+  if (appServer.skipReason) console.warn(`[e2e] ${appServer.skipReason}`);
+  test.skip(!!appServer.skipReason, appServer.skipReason);
+});
 
-test.beforeAll(async ({ request }, testInfo) => {
-  // Skip gracefully when nothing serves the configured base URL (missing preview build or occupied port).
-  const health = await request.get("/").catch(() => null);
-  if (!health?.ok()) {
-    const baseURL = testInfo.project.use.baseURL ?? "the configured base URL";
-    test.skip(true, `Preview server is not available at ${baseURL}. Port may be in use.`);
-  }
+test.beforeEach(async ({ context, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  // Allow only local static assets. Block every RPC/relay host, including custom or future fallbacks.
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const isStaticAsset = ["GET", "HEAD"].includes(request.method()) && url.pathname !== "/rpc" && !url.pathname.startsWith("/rpc/");
+    return url.origin === origin && isStaticAsset ? route.continue() : route.abort();
+  });
+  await context.routeWebSocket("**/*", (socket) => socket.close());
 });
 
 test("loads-homepage", async ({ page }) => {
-  await blockNoisyNetworkCalls(page);
   await page.goto("/");
 
   // Folded legacy "renders landing page" assertion, kept so no existing coverage is dropped.
@@ -38,7 +45,6 @@ test("loads-homepage", async ({ page }) => {
 });
 
 test("connect-wallet-visible", async ({ page }) => {
-  await blockNoisyNetworkCalls(page);
   await page.goto("/");
 
   // Assert the connect trigger renders without clicking it, so no wallet or relay connection is attempted.
