@@ -102,6 +102,8 @@ cast rpc evm_mine
 | `bun run build` | Production build to `dist/` |
 | `bun run lint` | ESLint over the repo |
 
+For Chromium smoke tests in dev and preview modes, see [Browser smoke tests](docs/testing.md).
+
 ## 🌐 RPC Resolution
 
 Defined in `src/constants/config.ts`:
