@@ -109,4 +109,33 @@ describe("StatusToastBridge recovery", () => {
     });
     expect(screen.queryByText("User rejected the request")).not.toBeNull();
   });
+
+  it("dismisses a revert toast tracked from the success channel once the channel clears", async () => {
+    renderBridge();
+
+    // A reverted receipt arrives on the success channel and becomes a persistent error toast.
+    await act(async () => {
+      dispatch?.({ type: "setSuccess", message: "Transaction reverted" });
+    });
+    expect(await screen.findByText("Transaction reverted")).not.toBeNull();
+
+    // Staking actions and wallet changes clear the status channel before the next step.
+    await act(async () => {
+      dispatch?.({ type: "clear" });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Transaction reverted")).toBeNull();
+    });
+
+    // The next pending action reports on the same channel and must not render next to a stale revert.
+    await act(async () => {
+      dispatch?.({ type: "setSuccess", message: "Confirm the transaction in your wallet" });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Confirm the transaction in your wallet")).not.toBeNull();
+    });
+    expect(screen.queryByText("Transaction reverted")).toBeNull();
+  });
 });

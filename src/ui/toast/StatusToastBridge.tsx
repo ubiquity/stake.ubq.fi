@@ -27,6 +27,9 @@ export function StatusToastBridge() {
   // The status context carries one message at a time, so only the newest failure toast
   // stays on screen; it is dismissed by id so unrelated toasts are never touched.
   const failureToastId = useRef<string | null>(null);
+  // Which channel the tracked failure toast originated from, so clearing one channel
+  // never dismisses a toast that the other channel has just taken over.
+  const failureToastSource = useRef<"success" | "error" | null>(null);
   // The toast context is memoized but changes identity whenever a message is added, and an
   // effect that re-runs on that change would dismiss the toast it just added. Keep the emitters
   // in refs so the effects below react to status changes only.
@@ -40,6 +43,7 @@ export function StatusToastBridge() {
     if (failureToastId.current) {
       dismissRef.current(failureToastId.current);
       failureToastId.current = null;
+      failureToastSource.current = null;
     }
 
     if (!errorMessage) {
@@ -53,11 +57,19 @@ export function StatusToastBridge() {
     emitted.current.error = errorMessage;
     // Errors stay until dismissed or superseded, matching the donor wiring for transaction failures.
     failureToastId.current = toastRef.current(errorMessage, "error", 0);
+    failureToastSource.current = "error";
   }, [errorMessage]);
 
   useEffect(() => {
     if (!successMessage) {
       emitted.current.success = null;
+      // A cleared channel means the next action starts fresh; a revert toast was
+      // tracked from this channel, so leaving it up would keep stale state visible.
+      if (failureToastId.current && failureToastSource.current === "success") {
+        dismissRef.current(failureToastId.current);
+        failureToastId.current = null;
+        failureToastSource.current = null;
+      }
       return;
     }
     if (emitted.current.success === successMessage) {
@@ -69,11 +81,13 @@ export function StatusToastBridge() {
     if (failureToastId.current) {
       dismissRef.current(failureToastId.current);
       failureToastId.current = null;
+      failureToastSource.current = null;
     }
 
     if (isFailureOutcomeMessage(successMessage)) {
       // On-chain reverts are reported on the success channel but are still failures.
       failureToastId.current = toastRef.current(successMessage, "error", 0);
+      failureToastSource.current = "success";
       return;
     }
 
