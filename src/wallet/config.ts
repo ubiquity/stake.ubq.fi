@@ -1,5 +1,5 @@
 import { mainnet, anvil, type Chain } from "viem/chains";
-import { fallback } from "viem";
+import { fallback, type EIP1193RequestFn } from "viem";
 import { createConfig, http, injected, type Transport } from "wagmi";
 import { getChainRpcUrl, isLocalNode, RPC_FALLBACK_URLS, RPC_URL } from "../constants/config";
 import { getResolvedRpcBaseUrl } from "../utils/rpc-runtime";
@@ -43,21 +43,34 @@ function createRpcTransport(rpcUrl: string): Transport {
 }
 
 /**
- * Wraps a transport factory so the URL chain is rebuilt on every request instead of when
- * this module is evaluated. `src/wallet/config.ts` is statically imported through
- * App -> dashboard-page -> connect-wallet, so it loads before `main.tsx` starts the RPC
- * health probe, and wagmi memoizes the client it builds from these transports. Resolving
- * here is what lets the probe selection actually replace the endpoint that is called.
+ * Wraps a transport factory so the URL chain is rebuilt when the resolved endpoint changes
+ * instead of when this module is evaluated or when wagmi first builds the client.
+ * `src/wallet/config.ts` is statically imported through App -> dashboard-page -> connect-wallet,
+ * so it loads before `main.tsx` starts the RPC health probe, and wagmi memoizes the client it
+ * builds from these transports. Resolving inside the request handler (with the built transport
+ * cached per resolved base URL so batching keeps working) is what lets the probe selection
+ * actually replace the endpoint that is called. viem's `fallback` receives unevaluated transport
+ * factories, matching the contract of its locked viem 2.x implementation.
  */
-function dynamicRpcTransport(createTransport: () => Transport[]): Transport {
+export function dynamicRpcTransport(createTransport: () => Transport[]): Transport {
   const transport: Transport = (params) => {
-    const [primary, ...rest] = createTransport();
-    if (!primary) throw new Error("No RPC transport URL is available");
-    if (rest.length === 0) return primary(params);
-    return fallback(
-      [primary, ...rest].map((next) => next(params)),
-      { rank: false }
-    )(params);
+    let built: ReturnType<Transport> | null = null;
+    let builtKey: string | null = null;
+
+    const request = (async (args: unknown) => {
+      const key = getResolvedRpcBaseUrl() || RPC_URL;
+      if (!built || builtKey !== key) {
+        const transports = createTransport();
+        const [primary, ...rest] = transports;
+        if (!primary) throw new Error("No RPC transport URL is available");
+        built = rest.length === 0 ? primary(params) : fallback(transports, { rank: false })(params);
+        builtKey = key;
+      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (built as any).request(args);
+    }) as EIP1193RequestFn;
+
+    return { ...params, request };
   };
 
   return transport;
