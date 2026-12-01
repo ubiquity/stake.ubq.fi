@@ -92,6 +92,34 @@ describe("StatusToastBridge recovery", () => {
     });
   });
 
+  it("dismisses a reverted-receipt toast when the success channel clears", async () => {
+    renderBridge();
+
+    await act(async () => {
+      dispatch?.({ type: "setSuccess", message: "Transaction reverted" });
+    });
+    expect(await screen.findByText("Transaction reverted")).not.toBeNull();
+
+    // The status channel clears before the next staking action starts.
+    await act(async () => {
+      dispatch?.({ type: "clear" });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Transaction reverted")).toBeNull();
+    });
+
+    // The next pending action must not resurrect or duplicate the stale toast.
+    await act(async () => {
+      dispatch?.({ type: "setSuccess", message: "Staking transaction pending" });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Transaction reverted")).toBeNull();
+    });
+    expect(screen.queryByText("Staking transaction pending")).not.toBeNull();
+  });
+
   it("supersedes an older failure toast with the newest one", async () => {
     renderBridge();
 
