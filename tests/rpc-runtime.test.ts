@@ -6,9 +6,9 @@ import { __resetRpcRuntimeForTests, getResolvedRpcBaseUrl, getRpcRuntimeState, i
 const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const healthyFetcher = (async () => jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" })) as typeof fetch;
+const healthyFetcher = (async () => jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" })) as unknown as typeof fetch;
 
-const failingFetcher = (async () => jsonResponse({ jsonrpc: "2.0", id: 1, error: { message: "down" } })) as typeof fetch;
+const failingFetcher = (async () => jsonResponse({ jsonrpc: "2.0", id: 1, error: { message: "down" } })) as unknown as typeof fetch;
 
 afterEach(() => {
   __resetRpcRuntimeForTests();
@@ -20,7 +20,7 @@ describe("initializeRpcRuntime", () => {
     const fetcher = (async (input: RequestInfo | URL) => {
       probed.push(String(input));
       return jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     await initializeRpcRuntime({ candidates: ["https://primary.example"], expectedChainId: 1, localNode: false, fetcher });
 
@@ -41,7 +41,7 @@ describe("initializeRpcRuntime", () => {
       if (url.startsWith("https://primary.example")) return jsonResponse({ jsonrpc: "2.0", id: 1, error: { message: "primary down" } });
       if (url.startsWith("https://fallback.example")) return jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
       return jsonResponse({ jsonrpc: "2.0", id: 1, error: { message: "unexpected" } }, 500);
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     await initializeRpcRuntime({
       candidates: ["https://primary.example", "https://fallback.example", "https://later.example"],
@@ -78,7 +78,7 @@ describe("initializeRpcRuntime", () => {
     const fetcher = (async (input: RequestInfo | URL) => {
       probed.push(String(input));
       return jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     await initializeRpcRuntime({ candidates: [LOCAL_NODE_RPC_URL], expectedChainId: 31337, localNode: true, fetcher });
 
@@ -95,7 +95,7 @@ describe("initializeRpcRuntime", () => {
     const fetcher = (async (input: RequestInfo | URL) => {
       probed.push(String(input));
       return jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     await initializeRpcRuntime({ fetcher, localNode: false, expectedChainId: 1 });
 
@@ -107,7 +107,7 @@ describe("initializeRpcRuntime", () => {
     const fallbackFetcher = (async (input: RequestInfo | URL) =>
       String(input).startsWith("https://primary.example")
         ? jsonResponse({ jsonrpc: "2.0", id: 1, error: { message: "primary down" } })
-        : jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" })) as typeof fetch;
+        : jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" })) as unknown as typeof fetch;
 
     await initializeRpcRuntime({
       candidates: ["https://primary.example", "https://fallback.example"],
@@ -134,7 +134,7 @@ describe("initializeRpcRuntime", () => {
     const slowFetcher = (async () =>
       new Promise<Response>((resolve) => {
         releaseSlow = resolve;
-      })) as typeof fetch;
+      })) as unknown as typeof fetch;
 
     const slowRun = initializeRpcRuntime({ candidates: ["https://slow.example"], expectedChainId: 1, localNode: false, fetcher: slowFetcher });
     await initializeRpcRuntime({ candidates: ["https://fast.example"], expectedChainId: 1, localNode: false, fetcher: healthyFetcher });

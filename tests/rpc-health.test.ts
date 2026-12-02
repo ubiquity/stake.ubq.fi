@@ -5,12 +5,12 @@ import { DEFAULT_RPC_HEALTH_TIMEOUT_MS, rpcHealthCheck } from "../src/utils/rpc-
 const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const fetcherReturning = (body: unknown, status = 200): typeof fetch => (async () => jsonResponse(body, status)) as typeof fetch;
+const fetcherReturning = (body: unknown, status = 200): typeof fetch => (async () => jsonResponse(body, status)) as unknown as typeof fetch;
 
 const hangingFetcher = ((_input: RequestInfo | URL, init?: RequestInit) =>
   new Promise<Response>((_resolve, reject) => {
     init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-  })) as typeof fetch;
+  })) as unknown as typeof fetch;
 
 describe("rpcHealthCheck", () => {
   it("returns a healthy result with the parsed chain id and latency", async () => {
@@ -57,7 +57,7 @@ describe("rpcHealthCheck", () => {
     const fetcher = (async () => {
       calls += 1;
       return jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     const invalid = await rpcHealthCheck("//rpc.example", { fetcher });
 
@@ -77,7 +77,7 @@ describe("rpcHealthCheck", () => {
     const fetcher = (async () => {
       calls += 1;
       return jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     const controller = new AbortController();
     controller.abort();
 
