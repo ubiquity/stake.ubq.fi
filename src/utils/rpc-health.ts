@@ -36,6 +36,9 @@ const parseChainId = (value: unknown): { chainId: number; chainIdHex: string } |
 /**
  * Probes an RPC endpoint with a minimal `eth_chainId` JSON-RPC call and a short bounded timeout.
  * The result is always typed; the probe never throws, so callers can safely count failures.
+ *
+ * The entire fetch + response decode is raced against the deadline so that an injected fetcher
+ * which ignores abort and returns headers but never finishes the body cannot hang the probe.
  */
 export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOptions = {}): Promise<RpcHealthCheckResult> {
   const { expectedChainId, fetcher = fetch, signal, timeoutMs = DEFAULT_RPC_HEALTH_TIMEOUT_MS } = options;
@@ -52,31 +55,44 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
 
   const controller = new AbortController();
   let timedOut = false;
+  let timeoutReject: ((error: Error) => void) | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutReject = reject;
+  });
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
+    timeoutReject?.(new Error(`Timed out after ${timeoutMs}ms`));
   }, timeoutMs);
   const onCallerAbort = () => controller.abort();
   signal?.addEventListener("abort", onCallerAbort);
 
   try {
-    const response = await fetcher(rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "eth_chainId",
-        params: [],
-      }),
-      signal: controller.signal,
-    });
+    const work = async (): Promise<RpcResponsePayload> => {
+      const response = await fetcher(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "eth_chainId",
+          params: [],
+        }),
+        signal: controller.signal,
+      });
 
-    if (!response.ok) {
-      return { status: "unreachable", rpcUrl, latencyMs: elapsed(), error: `HTTP ${response.status}` };
-    }
+      if (!response.ok) {
+        const httpError = new Error(`HTTP ${response.status}`);
+        (httpError as Error & { httpStatus?: number }).httpStatus = response.status;
+        throw httpError;
+      }
 
-    const payload = (await response.json()) as RpcResponsePayload;
+      const payload = (await response.json()) as RpcResponsePayload;
+      return payload;
+    };
+
+    const payload = await Promise.race([work(), timeoutPromise]);
+
     if (payload.error) {
       return { status: "rpc-error", rpcUrl, latencyMs: elapsed(), error: payload.error.message ?? "RPC responded with an error" };
     }
@@ -99,6 +115,10 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
 
     return { status: "healthy", rpcUrl, chainId: parsed.chainId, chainIdHex: parsed.chainIdHex, latencyMs: elapsed() };
   } catch (error) {
+    const httpStatus = (error as Error & { httpStatus?: number })?.httpStatus;
+    if (httpStatus !== undefined) {
+      return { status: "unreachable", rpcUrl, latencyMs: elapsed(), error: `HTTP ${httpStatus}` };
+    }
     const status: RpcHealthStatus = timedOut ? "timeout" : signal?.aborted ? "aborted" : "unreachable";
     return {
       status,
