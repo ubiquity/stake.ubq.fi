@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { LOCAL_NODE_RPC_URL, RPC_URL } from "../src/constants/config";
 import { __resetRpcRuntimeForTests, getResolvedRpcBaseUrl, getRpcRuntimeState, initializeRpcRuntime } from "../src/utils/rpc-runtime";
 
-const jsonResponse = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const jsonResponse = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const healthyFetcher = (async () => jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" })) as typeof fetch;
 
@@ -147,5 +146,34 @@ describe("initializeRpcRuntime", () => {
     const state = getRpcRuntimeState();
     expect(state.resolvedRpcUrl).toBe("https://fast.example");
     expect(state.lastStatus).toBe("healthy");
+  });
+
+  it("times out a headers-only never-ending body and falls back to the next candidate", async () => {
+    const probed: string[] = [];
+    const hangingBodyThenHealthyFetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      probed.push(url);
+      if (url.startsWith("https://primary.example")) {
+        return {
+          ok: true,
+          status: 200,
+          json: () => new Promise<unknown>(() => {}),
+        } as Response;
+      }
+      return jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
+    }) as typeof fetch;
+
+    const state = await initializeRpcRuntime({
+      candidates: ["https://primary.example", "https://fallback.example"],
+      expectedChainId: 1,
+      localNode: false,
+      fetcher: hangingBodyThenHealthyFetcher,
+    });
+
+    expect(probed).toEqual(["https://primary.example/1", "https://fallback.example/1"]);
+    expect(state.resolvedRpcUrl).toBe("https://fallback.example");
+    expect(state.lastStatus).toBe("healthy");
+    expect(state.recentErrorCount).toBe(1);
+    expect(state.initialized).toBe(true);
   });
 });

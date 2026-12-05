@@ -52,14 +52,24 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
 
   const controller = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const onCallerAbort = () => controller.abort();
-  signal?.addEventListener("abort", onCallerAbort);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onCallerAbort: (() => void) | undefined;
 
-  try {
+  const deadlinePromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      reject(new Error(`Timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    onCallerAbort = () => {
+      controller.abort();
+      reject(new Error("Health check was aborted"));
+    };
+    signal?.addEventListener("abort", onCallerAbort, { once: true });
+  });
+
+  const probePromise = (async (): Promise<RpcHealthCheckResult> => {
     const response = await fetcher(rpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -98,6 +108,13 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
     }
 
     return { status: "healthy", rpcUrl, chainId: parsed.chainId, chainIdHex: parsed.chainIdHex, latencyMs: elapsed() };
+  })();
+
+  // Avoid unhandled rejections if the underlying fetch/decode settles after timeout or abort.
+  probePromise.catch(() => {});
+
+  try {
+    return await Promise.race([probePromise, deadlinePromise]);
   } catch (error) {
     const status: RpcHealthStatus = timedOut ? "timeout" : signal?.aborted ? "aborted" : "unreachable";
     return {
@@ -107,7 +124,7 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
       error: timedOut ? `Timed out after ${timeoutMs}ms` : error instanceof Error ? error.message : String(error),
     };
   } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", onCallerAbort);
+    if (timer !== undefined) clearTimeout(timer);
+    if (onCallerAbort) signal?.removeEventListener("abort", onCallerAbort);
   }
 }
