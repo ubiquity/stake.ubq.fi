@@ -1,6 +1,7 @@
 import { mainnet, anvil, type Chain } from "viem/chains";
 import { fallback } from "viem";
 import { createConfig, http, injected, type Transport } from "wagmi";
+import { createTransport } from "viem";
 import { getChainRpcUrl, isLocalNode, RPC_FALLBACK_URLS, RPC_URL } from "../constants/config";
 import { getResolvedRpcBaseUrl } from "../utils/rpc-runtime";
 
@@ -35,22 +36,58 @@ export function getRpcTransportUrls(
   return [...new Set(rpcUrls.map((currentRpcUrl) => getChainRpcUrl(currentRpcUrl, chain.id, localNode)))];
 }
 
-function createRpcTransport(chain: Chain): Transport {
-  const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
-  const rpcTransports = getRpcTransportUrls(chain, { rpcUrl: selectedRpcUrl }).map((rpcUrl) =>
-    http(rpcUrl, {
-      batch: !isLocalNode,
-      timeout: RPC_TRANSPORT_TIMEOUT_MS,
-    })
-  );
+// Cache of concrete transport instances keyed by chain + selected base URL so that
+// batching/retry/timeout behaviour is preserved while the selected URL can change.
+const transportInstanceCache = new Map<string, ReturnType<Transport>>();
 
-  if (rpcTransports.length === 1) return rpcTransports[0];
-  return fallback(rpcTransports, { rank: false });
+function getTransportInstance(chain: Chain, selectedRpcUrl: string): ReturnType<Transport> {
+  const key = `${chain.id}:${selectedRpcUrl}`;
+  let instance = transportInstanceCache.get(key);
+  if (!instance) {
+    const urls = getRpcTransportUrls(chain, { rpcUrl: selectedRpcUrl });
+    const httpTransports = urls.map((url) =>
+      http(url, {
+        batch: false,
+        timeout: RPC_TRANSPORT_TIMEOUT_MS,
+      })
+    );
+    const factory = httpTransports.length === 1 ? httpTransports[0] : fallback(httpTransports, { rank: false });
+    instance = factory({ chain });
+    transportInstanceCache.set(key, instance);
+  }
+  return instance;
 }
 
-// Anvil doesn't support URLs like http://localhost:8545/31337
+/**
+ * Builds a transport whose request handler resolves the runtime-selected RPC base
+ * URL on every request, so a client created before the health probe finishes
+ * (or before the selection changes) still hits the newly selected endpoint.
+ */
+export function dynamicRpcTransport(chain: Chain): Transport {
+  return ({ chain: c }) => {
+    const resolvedChain = (c ?? chain) as Chain;
+    const request = async (args: { method: string; params?: unknown[] }) => {
+      const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
+      const instance = getTransportInstance(resolvedChain, selectedRpcUrl);
+      return instance.request(args as never);
+    };
+    return createTransport(
+      {
+        key: "dynamicRpc",
+        name: "Dynamic RPC",
+        request: request as never,
+        type: "http",
+      },
+      { url: undefined }
+    );
+  };
+}
+
+// Backwards-compatible alias.
+export const createRpcTransport = dynamicRpcTransport;
+
 const transports = supportedChains.reduce<TransportsMap>((acc, chain) => {
-  acc[chain.id] = createRpcTransport(chain);
+  acc[chain.id] = dynamicRpcTransport(chain);
   return acc;
 }, {} as TransportsMap);
 
