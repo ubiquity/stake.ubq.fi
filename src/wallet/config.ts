@@ -1,5 +1,5 @@
 import { mainnet, anvil, type Chain } from "viem/chains";
-import { fallback } from "viem";
+import { createTransport, fallback, type EIP1193RequestFn } from "viem";
 import { createConfig, http, injected, type Transport } from "wagmi";
 import { getChainRpcUrl, isLocalNode, RPC_FALLBACK_URLS, RPC_URL } from "../constants/config";
 import { getResolvedRpcBaseUrl } from "../utils/rpc-runtime";
@@ -35,17 +35,56 @@ export function getRpcTransportUrls(
   return [...new Set(rpcUrls.map((currentRpcUrl) => getChainRpcUrl(currentRpcUrl, chain.id, localNode)))];
 }
 
-function createRpcTransport(chain: Chain): Transport {
-  const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
-  const rpcTransports = getRpcTransportUrls(chain, { rpcUrl: selectedRpcUrl }).map((rpcUrl) =>
-    http(rpcUrl, {
-      batch: !isLocalNode,
-      timeout: RPC_TRANSPORT_TIMEOUT_MS,
-    })
-  );
+export function createRpcTransport(
+  chain: Chain,
+  {
+    fallbackUrls = RPC_FALLBACK_URLS,
+    getSelectedRpcUrl = getResolvedRpcBaseUrl,
+    localNode = isLocalNode,
+    rpcUrl = RPC_URL,
+  }: {
+    fallbackUrls?: readonly string[];
+    getSelectedRpcUrl?: () => string;
+    localNode?: boolean;
+    rpcUrl?: string;
+  } = {}
+): Transport {
+  const buildInnerTransport = (selectedRpcUrl: string): Transport => {
+    const rpcTransports = getRpcTransportUrls(chain, {
+      fallbackUrls,
+      localNode,
+      rpcUrl: selectedRpcUrl,
+    }).map((url) =>
+      http(url, {
+        batch: !localNode,
+        timeout: RPC_TRANSPORT_TIMEOUT_MS,
+      })
+    );
 
-  if (rpcTransports.length === 1) return rpcTransports[0];
-  return fallback(rpcTransports, { rank: false });
+    if (rpcTransports.length === 1) return rpcTransports[0];
+    return fallback(rpcTransports, { rank: false });
+  };
+
+  return (params) => {
+    const transportCache = new Map<string, ReturnType<Transport>>();
+
+    const resolveActiveTransport = () => {
+      const selectedRpcUrl = getSelectedRpcUrl() || rpcUrl;
+      let active = transportCache.get(selectedRpcUrl);
+      if (!active) {
+        active = buildInnerTransport(selectedRpcUrl)(params);
+        transportCache.set(selectedRpcUrl, active);
+      }
+      return active;
+    };
+
+    return createTransport({
+      key: "dynamicRpc",
+      name: "Dynamic RPC Transport",
+      type: "dynamicRpc",
+      request: (async (args) => resolveActiveTransport().request(args)) as EIP1193RequestFn,
+    });
+  };
 }
 
 // Anvil doesn't support URLs like http://localhost:8545/31337
