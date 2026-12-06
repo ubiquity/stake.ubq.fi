@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { createPublicClient, custom } from "viem";
 import { anvil, mainnet } from "viem/chains";
 
 import { MAINNET_RPC_FALLBACK_URL, RPC_FALLBACK_URLS, RPC_URL } from "../src/constants/config";
-import { getChainRpcUrl, getRpcTransportUrls } from "../src/wallet/config";
+import { dynamicRpcTransport, getChainRpcUrl, getRpcTransportUrls } from "../src/wallet/config";
 
 describe("getChainRpcUrl", () => {
   it("appends the chain id to mainnet RPC endpoints", () => {
@@ -58,5 +59,33 @@ describe("getRpcTransportUrls", () => {
     for (const fallbackUrl of RPC_FALLBACK_URLS) {
       expect(urls).toContain(`${fallbackUrl}/1`);
     }
+  });
+});
+
+describe("dynamicRpcTransport", () => {
+  it("passes unevaluated transport factories to viem fallback and exercises the fallback entry", async () => {
+    const calls: string[] = [];
+    const primary = custom({
+      async request() {
+        calls.push("primary");
+        throw new Error("primary unavailable");
+      },
+    });
+    const secondary = custom({
+      async request({ method }) {
+        calls.push("secondary");
+        if (method === "eth_chainId") return "0x1";
+        return null;
+      },
+    });
+
+    const client = createPublicClient({
+      chain: mainnet,
+      transport: dynamicRpcTransport(() => [primary, secondary]),
+    });
+
+    const chainId = await client.getChainId();
+    expect(chainId).toBe(1);
+    expect(calls).toEqual(["primary", "secondary"]);
   });
 });
