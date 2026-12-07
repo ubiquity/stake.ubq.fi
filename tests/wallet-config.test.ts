@@ -1,8 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import { createPublicClient } from "viem";
 import { anvil, mainnet } from "viem/chains";
 
 import { MAINNET_RPC_FALLBACK_URL, RPC_FALLBACK_URLS, RPC_URL } from "../src/constants/config";
-import { getChainRpcUrl, getRpcTransportUrls } from "../src/wallet/config";
+import { createRpcTransport, getChainRpcUrl, getRpcTransportUrls } from "../src/wallet/config";
 
 describe("getChainRpcUrl", () => {
   it("appends the chain id to mainnet RPC endpoints", () => {
@@ -57,6 +58,43 @@ describe("getRpcTransportUrls", () => {
     expect(urls[0]).toBe(`${RPC_URL}/1`);
     for (const fallbackUrl of RPC_FALLBACK_URLS) {
       expect(urls).toContain(`${fallbackUrl}/1`);
+    }
+  });
+});
+
+describe("createRpcTransport", () => {
+  it("constructs a two-endpoint client and uses the fallback when the primary fails", async () => {
+    const primaryUrl = "https://primary.example/1";
+    const fallbackUrl = "https://fallback.example/1";
+    const requestedUrls: string[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url === primaryUrl) return new Response("Primary unavailable", { status: 503 });
+        if (url !== fallbackUrl) throw new Error(`Unexpected RPC URL: ${url}`);
+
+        const body = JSON.parse(String(init?.body));
+        const reply = ({ id }: { id: number }) => ({ jsonrpc: "2.0", id, result: "0x1" });
+        return Response.json(Array.isArray(body) ? body.map(reply) : reply(body));
+      }) as typeof fetch
+    );
+
+    try {
+      const client = createPublicClient({
+        chain: mainnet,
+        transport: createRpcTransport(mainnet, {
+          rpcUrl: "https://primary.example",
+          fallbackUrls: ["https://fallback.example"],
+          localNode: false,
+        }),
+      });
+
+      expect(client.transport.type).toBe("fallback");
+      expect(await client.request({ method: "eth_chainId" })).toBe("0x1");
+      expect(requestedUrls).toEqual([primaryUrl, fallbackUrl]);
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 });
