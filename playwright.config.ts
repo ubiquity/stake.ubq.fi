@@ -8,16 +8,15 @@ if (e2eMode !== "dev" && e2eMode !== "preview") {
 }
 
 const defaultHost = process.env.PLAYWRIGHT_BASE_HOST ?? "127.0.0.1";
-const serverHost = process.env.PLAYWRIGHT_HOST ?? (isCI ? "0.0.0.0" : defaultHost);
 const port = Number(process.env.PLAYWRIGHT_PORT ?? (e2eMode === "dev" ? 5173 : 4173));
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://${defaultHost}:${port}`;
-const devServerCommand = `bun x --bun vite --mode dev --host ${serverHost} --port ${port} --strictPort`;
-const previewServerCommand = `bun x --bun vite preview --host ${serverHost} --port ${port} --strictPort`;
 
 export default defineConfig({
   testDir: "e2e",
   testMatch: "**/*.e2e.ts",
   fullyParallel: false,
+  workers: 1,
+  use: { headless: true, serviceWorkers: "block" },
   retries: isCI ? 1 : 0,
   reporter: isCI ? [["github"], ["line"]] : "list",
   projects: [
@@ -30,11 +29,4 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: e2eMode === "dev" ? devServerCommand : previewServerCommand,
-    url: baseURL,
-    reuseExistingServer: !isCI,
-    timeout: 120000,
-    env: e2eMode === "preview" ? { NODE_ENV: "production" } : undefined,
-  },
 });
