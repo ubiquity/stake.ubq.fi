@@ -50,7 +50,8 @@ jobs:
   build:
     needs: changes
     if: needs.changes.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    # The locked Playwright release supports 24.04, while ubuntu-latest uses 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
@@ -59,6 +60,12 @@ jobs:
       - uses: ./.github/actions/setup-ci
       - run: bun run build
       - uses: actions/upload-artifact@v5
+        with:
+          name: dist
+          path: dist
+      - name: Clear the local build before testing the uploaded artifact
+        run: rm -rf -- dist
+      - uses: actions/download-artifact@v6
         with:
           name: dist
           path: dist

@@ -4,7 +4,7 @@
 
 - [x] Read repository guidance, workflow files and public run history.
 - [x] Add pull-request CI, classify changes and preserve verification.
-- [ ] Filter Cloudflare deploys and finish runner optimizations.
+- [x] Filter Cloudflare deploys and finish runner optimizations.
 - [ ] Validate workflows, change detection, and repository checks locally.
 - [ ] Record the final savings estimate and any owner follow-up.
 
@@ -27,8 +27,14 @@ CI runs on every PR, including drafts, with an unconditional `changes` check. Pu
 
 For PRs, `changes` compares the checked-out PR merge commit against its first parent, the base of the exact tree tested. For `development` pushes, it compares the before and after trees so a multi-commit push is covered. It uses a full checkout for the comparison, dispatches all checks when the base or diff is unavailable, and counts both sides of renames. Verification jobs use shallow checkouts with no stored credentials.
 
-The `lint` job runs ESLint and the full Bun suite according to separate path outputs. The `build` job runs the prod build, uploads the existing `dist` artifact, and runs both Chromium tests against that build in the same workspace. The two jobs each install from the frozen lockfile with a Bun package download cache keyed to the runner, Bun revision, lockfile and package configuration. Checks build and test fresh on each applicable run.
+The `lint` job runs ESLint and the full Bun suite according to separate path outputs. The `build` job runs the prod build, uploads the existing `dist` artifact, then downloads it into an empty `dist` directory for both Chromium tests. It uses Ubuntu 24.04 because the locked Playwright release fails to install Chromium on Ubuntu 26.04, the current `ubuntu-latest` image. The two jobs each install from the frozen lockfile with a Bun package download cache keyed to the runner, Bun revision, lockfile and package configuration. Checks build and test fresh on each applicable run. The Chromium install still includes system dependencies. [GitHub runner images](https://github.com/actions/runner-images#available-images) · [Playwright browser caching guidance](https://playwright.dev/docs/ci#caching-browsers)
 
 The old `unit` check is covered by `lint`, and the old `e2e` check is covered by `build`. The `lint` and `build` names are unchanged. The two jobs can run independently so a unit failure still allows build and Chromium checks to report.
 
 Bun's affected-test mode was tried on the checkout and in isolated Git comparisons. It selected the component tests for `src/components/button.tsx` and `src/components/pool-display.tsx`, but selected zero tests for an isolated `tests/setup.ts` change. That file is preloaded for every suite. The pool suite also registers module mocks in the shared process. CI uses the full unit suite for applicable PRs and default-branch pushes. Both Chromium tests use the same built SPA, so they run together.
+
+## Cloudflare Deploy changes
+
+Documentation-only, unit-test-only, Chromium-test-only and ESLint-config-only pushes are filtered out. Application code, lockfiles, shared configuration, Wrangler configuration and workflow changes are still eligible. Manual dispatch remains available on demand. The deploy job uses non-cancelling concurrency for the worker and retains the existing install, build, publish and credential condition. Bun and Deno cache package downloads using lockfile and configuration keys. Checkout is shallow and leaves no credentials behind.
+
+Job timeouts are 3 minutes for the diff, 5 minutes for lint and unit, 8 minutes for build and Chromium, and 10 minutes for Cloudflare to allow for the publish call. These allow headroom over the public job durations. The two workflows have no scheduled triggers or matrices.
