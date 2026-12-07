@@ -5,8 +5,8 @@
 - [x] Read repository guidance, workflow files and public run history.
 - [x] Add pull-request CI, classify changes and preserve verification.
 - [x] Filter Cloudflare deploys and finish runner optimizations.
-- [ ] Validate workflows, change detection, and repository checks locally.
-- [ ] Record the final savings estimate and any owner follow-up.
+- [x] Validate workflows, change detection, and repository checks locally.
+- [x] Record the final savings estimate and any owner follow-up.
 
 ## Baseline inventory
 
@@ -29,7 +29,7 @@ For PRs, `changes` compares the checked-out PR merge commit against its first pa
 
 The `lint` job runs ESLint and the full Bun suite according to separate path outputs. The `build` job runs the prod build, uploads the existing `dist` artifact, then downloads it into an empty `dist` directory for both Chromium tests. It uses Ubuntu 24.04 because the locked Playwright release fails to install Chromium on Ubuntu 26.04, the current `ubuntu-latest` image. The two jobs each install from the frozen lockfile with a Bun package download cache keyed to the runner, Bun revision, lockfile and package configuration. Checks build and test fresh on each applicable run. The Chromium install still includes system dependencies. [GitHub runner images](https://github.com/actions/runner-images#available-images) · [Playwright browser caching guidance](https://playwright.dev/docs/ci#caching-browsers)
 
-The old `unit` check is covered by `lint`, and the old `e2e` check is covered by `build`. The `lint` and `build` names are unchanged. The two jobs can run independently so a unit failure still allows build and Chromium checks to report.
+The consolidated jobs retain the `lint` and `build` names. The old `unit` check is covered by `lint`, and the old `e2e` check is covered by `build`. The two jobs can run independently so a unit failure still allows build and Chromium checks to report.
 
 Bun's affected-test mode was tried on the checkout and in isolated Git comparisons. It selected the component tests for `src/components/button.tsx` and `src/components/pool-display.tsx`, but selected zero tests for an isolated `tests/setup.ts` change. That file is preloaded for every suite. The pool suite also registers module mocks in the shared process. CI uses the full unit suite for applicable PRs and default-branch pushes. Both Chromium tests use the same built SPA, so they run together.
 
@@ -38,3 +38,32 @@ Bun's affected-test mode was tried on the checkout and in isolated Git compariso
 Documentation-only, unit-test-only, Chromium-test-only and ESLint-config-only pushes are filtered out. Application code, lockfiles, shared configuration, Wrangler configuration and workflow changes are still eligible. Manual dispatch remains available on demand. The deploy job uses non-cancelling concurrency for the worker and retains the existing install, build, publish and credential condition. Bun and Deno cache package downloads using lockfile and configuration keys. Checkout is shallow and leaves no credentials behind.
 
 Job timeouts are 3 minutes for the diff, 5 minutes for lint and unit, 8 minutes for build and Chromium, and 10 minutes for Cloudflare to allow for the publish call. These allow headroom over the public job durations. The two workflows have no scheduled triggers or matrices.
+
+## Example change sets
+
+The CI columns apply to PRs and `development` pushes. The deploy column applies to `development` pushes. Cloudflare Deploy has no PR trigger.
+
+| Change set | `changes` | `lint` | `build` | Cloudflare `deploy` |
+| --- | --- | --- | --- | --- |
+| Docs only, `README.md` | Runs | Skipped | Skipped | Filtered out |
+| Component source, `src/components/button.tsx` | Runs | ESLint and full Bun suite | Prod build, artifact and both Chromium tests | Eligible |
+| CI workflow, `.github/workflows/ci.yml` | Runs | ESLint and full Bun suite | Prod build, artifact and both Chromium tests | Eligible |
+| Unit tests, `tests/setup.ts` | Runs | ESLint and full Bun suite | Skipped | Filtered out |
+| Browser tests, `e2e/smoke.e2e.ts` | Runs | ESLint | Prod build, artifact and both Chromium tests | Filtered out |
+| Deployment config, `wrangler.toml` | Runs | Skipped | Skipped | Eligible |
+| Dependency lock, `bun.lock` | Runs | ESLint and full Bun suite | Prod build, artifact and both Chromium tests | Eligible |
+
+## Local validation
+
+- Official `actionlint` v1.7.12, verified against the release checksum. `actionlint -verbose -no-color .github/workflows/*.yml` exited 0 and reported `Found 0 errors in 2 files`.
+- Both workflow files and the composite action parsed with PyYAML. `shellcheck .github/scripts/ci-changes.sh` and `git diff --check` exited 0.
+- The classifier passed 18 disposable Git cases, including the examples above, changed PR base content, a source file moved into docs, nested docs with an unusual filename, missing base history, a multi-commit default push, a tag, and manual dispatch. The Cloudflare ignore globs were checked against eight change sets, including mixed docs and deploy configuration.
+- With Node 22.23.5 and Bun 1.4.0, `bun install --frozen-lockfile` and `bun run lint` passed, and `bun test` passed all 48 tests across seven files. The affected-mode probe is documented above.
+- In an Ubuntu 24.04 container, `bun run build`, `bun x playwright install --with-deps chromium`, and `bun x playwright test --project chromium` passed. Both smoke tests ran. A local archive round trip populated an empty `dist` directory before the browser tests. GitHub's artifact service and cache were outside local validation.
+- In a disposable checkout, the Cloudflare job's `bun install`, `deno install`, and `bun x --bun vite build --mode prod` passed. Wrangler publication requires the hosted deployment environment.
+
+## Owner follow-up and estimated savings
+
+If branch protection requires `unit`, replace it with `lint`. If it requires `e2e`, replace it with `build`. Add `changes` as a required check wherever these checks are required so a classifier failure blocks merging. No secret or deployment setting updates are needed for `development`. The legacy `Deploy` on `main` and the historical Deno Deploy workflow are accounted for in the inventory. Any maintenance of `main`'s deployment workflow belongs on that branch.
+
+Estimated savings are about **0.3 runner-minutes per typical component-source PR update** and **10 runner-minutes per month** in an illustrative 20-update month. The five successful baseline runs had a median of 93 combined runner seconds. The estimate uses 7 seconds for `changes`, 19 seconds for the combined lint and unit job, and 48 seconds for the combined build and Chromium job, based on the public setup and execution times. That gives about 19 seconds saved per source update, 67 seconds per unit-only update, and 86 seconds per docs-only update. The monthly case assumes 16 source, two unit-only and two docs-only PR updates replacing prior feature-branch push runs. Deploy skips and cancellation savings are excluded. PRs that previously received no CI can add useful verification time.
