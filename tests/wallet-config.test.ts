@@ -83,14 +83,18 @@ describe("createRpcTransport", () => {
     try {
       const client = createPublicClient({
         chain: mainnet,
-        transport: createRpcTransport(mainnet, {
-          rpcUrl: "https://primary.example",
-          fallbackUrls: ["https://fallback.example"],
-          localNode: false,
-        }),
+        transport: (params) => {
+          const transport = createRpcTransport(mainnet, {
+            rpcUrl: "https://primary.example",
+            fallbackUrls: ["https://fallback.example"],
+            localNode: false,
+          })(params);
+
+          expect(transport.config.type).toBe("fallback");
+          return transport;
+        },
       });
 
-      expect(client.transport.type).toBe("fallback");
       expect(await client.request({ method: "eth_chainId" })).toBe("0x1");
       expect(requestedUrls).toEqual([primaryUrl, fallbackUrl]);
     } finally {
