@@ -58,25 +58,32 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
   }, timeoutMs);
   const onCallerAbort = () => controller.abort();
   signal?.addEventListener("abort", onCallerAbort);
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new Error("Health check was aborted"));
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+  });
 
   try {
-    const response = await fetcher(rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "eth_chainId",
-        params: [],
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      return { status: "unreachable", rpcUrl, latencyMs: elapsed(), error: `HTTP ${response.status}` };
-    }
-
-    const payload = (await response.json()) as RpcResponsePayload;
+    // Include decoding in the race even when an injected fetcher ignores abort.
+    const payload = await Promise.race([
+      (async () => {
+        const response = await fetcher(rpcUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "eth_chainId",
+            params: [],
+          }),
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return (await response.json()) as RpcResponsePayload;
+      })(),
+      aborted,
+    ]);
     if (payload.error) {
       return { status: "rpc-error", rpcUrl, latencyMs: elapsed(), error: payload.error.message ?? "RPC responded with an error" };
     }
@@ -109,5 +116,6 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onCallerAbort);
+    if (onAbort) controller.signal.removeEventListener("abort", onAbort);
   }
 }

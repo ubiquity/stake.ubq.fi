@@ -72,6 +72,24 @@ describe("rpcHealthCheck", () => {
     expect(result.error).toContain("Timed out");
   });
 
+  it("times out even when the fetcher ignores abort", async () => {
+    const fetcher = (() => new Promise<Response>(() => {})) as typeof fetch;
+    const result = await rpcHealthCheck("https://rpc.example", { timeoutMs: 5, fetcher });
+
+    expect(result.status).toBe("timeout");
+    expect(result.error).toBe("Timed out after 5ms");
+  });
+
+  it("times out a headers-only response with a never-ending body", async () => {
+    const response = new Response(new ReadableStream<Uint8Array>());
+    const fetcher = (async () => response) as typeof fetch;
+    const result = await rpcHealthCheck("https://rpc.example", { timeoutMs: 5, fetcher });
+
+    expect(response.bodyUsed).toBe(true);
+    expect(result.status).toBe("timeout");
+    expect(result.error).toBe("Timed out after 5ms");
+  });
+
   it("honors an already-aborted caller signal without fetching", async () => {
     let calls = 0;
     const fetcher = (async () => {
