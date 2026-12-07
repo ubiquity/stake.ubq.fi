@@ -3,26 +3,29 @@ import { useAccount, useChainId, useConnect, useDisconnect } from "wagmi";
 import { supportedChains } from "../wallet/config";
 import { ICONS } from "./iconography";
 import { formatWalletAddress, getChainName } from "../utils";
-import { useStatusMessageDispatch } from "../context/status-message";
+import { useToast } from "../ui/toast";
+import { getErrorMessage } from "../utils/transaction-feedback";
 import { Button } from "./button";
+
+const WALLET_ERROR_TOAST_ID = "wallet-error";
 
 export function ConnectWalletButton() {
   const { address, isConnected, status } = useAccount();
   const chainId = useChainId();
   const { connect, connectors, status: connectStatus } = useConnect();
-  const dispatchStatusMessage = useStatusMessageDispatch();
-  const { disconnect } = useDisconnect();
+  const { toast, dismiss } = useToast();
+  const { disconnectAsync } = useDisconnect();
 
   useEffect(() => {
-    dispatchStatusMessage({ type: "clear" });
-  }, [isConnected, chainId, dispatchStatusMessage]);
+    dismiss(WALLET_ERROR_TOAST_ID);
+  }, [isConnected, chainId, dismiss]);
 
   const disconnectWallet = async () => {
     try {
-      disconnect();
-      dispatchStatusMessage({ type: "clear" });
+      await disconnectAsync();
+      dismiss(WALLET_ERROR_TOAST_ID);
     } catch (error) {
-      console.error("Failed to disconnect:", error);
+      toast({ id: WALLET_ERROR_TOAST_ID, variant: "error", message: `Unable to disconnect: ${getErrorMessage(error)}` });
     }
   };
 
@@ -30,16 +33,16 @@ export function ConnectWalletButton() {
     const connector = connectors.find((item) => item.id === "injected") ?? connectors[0];
 
     if (!connector) {
-      dispatchStatusMessage({ type: "setError", message: "No injected wallet detected" });
+      toast({ id: WALLET_ERROR_TOAST_ID, variant: "error", message: "No injected wallet detected. Install or unlock your wallet and try again." });
       return;
     }
 
-    dispatchStatusMessage({ type: "clear" });
+    dismiss(WALLET_ERROR_TOAST_ID);
     connect(
       { connector },
       {
         onError: (error) => {
-          dispatchStatusMessage({ type: "setError", message: error.message });
+          toast({ id: WALLET_ERROR_TOAST_ID, variant: "error", message: `Unable to connect: ${getErrorMessage(error)}` });
         },
       }
     );
