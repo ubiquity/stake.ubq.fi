@@ -138,3 +138,14 @@ it. The Deno Deploy target is no longer used (Deno Deploy shuts down in
 April 2027).
 
 Deploy: `bun x --bun vite build --mode prod && npx wrangler deploy`
+
+## Unit tests
+
+```bash
+bun test
+bun test --watch
+```
+
+Bun preloads `tests/setup.ts` to provide jsdom, jest-dom matchers, and React cleanup.
+Unit tests for config, Button, and PoolDisplay live beside the source in `__tests__`
+directories and use mocked contract hooks; no network, wallet, or RPC is required.
