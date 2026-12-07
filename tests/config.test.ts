@@ -45,6 +45,12 @@ describe("validateRpcUrl", () => {
     expect(validateRpcUrl("   ").reason).toContain("empty");
   });
 
+  it("rejects URLs that browsers repair or resolve to a different origin", () => {
+    for (const value of ["https:rpc.example", "https:/rpc.example", "https:///rpc.example", "/\\rpc.example", "/rpc\n/1", "https://user@rpc.example"]) {
+      expect(validateRpcUrl(value).valid).toBe(false);
+    }
+  });
+
   it("mirrors validation through isValidRpcUrl", () => {
     expect(isValidRpcUrl("https://rpc.ubq.fi")).toBe(true);
     expect(isValidRpcUrl("/rpc")).toBe(true);
@@ -118,6 +124,24 @@ describe("resolveRpcConfig", () => {
     expect(publicResolved.fallbackRpcUrls).toEqual([]);
   });
 
+  it("warns about explicitly empty overrides and retains mode-specific defaults", () => {
+    for (const mode of ["dev", "prod"]) {
+      const warnings: string[] = [];
+      const resolved = resolveRpcConfig({
+        mode,
+        hostname: "stake.ubq.fi",
+        origin: "https://stake.ubq.fi",
+        envRpcUrl: "",
+        warn: (message) => warnings.push(message),
+      });
+
+      expect(resolved.rpcUrl).toBe(mode === "dev" ? MAINNET_RPC_FALLBACK_URL : "https://stake.ubq.fi/rpc");
+      expect(resolved.source).toBe("default");
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("invalid VITE_RPC_URL");
+    }
+  });
+
   it("warns and falls back when VITE_RPC_URL is invalid", () => {
     const warnings: string[] = [];
     const resolved = resolveRpcConfig({
@@ -185,6 +209,11 @@ describe("getChainRpcUrl", () => {
   it("appends the chain id outside local-node mode", () => {
     expect(getChainRpcUrl("https://rpc.ubq.fi", 1, false)).toBe("https://rpc.ubq.fi/1");
     expect(getChainRpcUrl("https://rpc.ubq.fi/", 1, false)).toBe("https://rpc.ubq.fi/1");
+  });
+
+  it("appends the chain to a root-relative base without creating a protocol-relative URL", () => {
+    expect(getChainRpcUrl("/", 1, false)).toBe("/1");
+    expect(getChainRpcUrl("/?key=abc", 1, false)).toBe("/1?key=abc");
   });
 
   it("keeps local-node URLs raw and unsuffixed", () => {
