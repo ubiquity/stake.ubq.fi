@@ -13,6 +13,16 @@ export default defineConfig({
   build: {
     cssCodeSplit: false,
     outDir: "dist",
+    rollupOptions: {
+      output: {
+        // Keep application modules automatic so lazy UI imports retain their own chunks.
+        manualChunks(id) {
+          if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) return "vendor-react";
+          if (id.includes("/node_modules/@tanstack/")) return "vendor-query";
+          if (/\/node_modules\/(?:wagmi|viem|@wagmi|@walletconnect|@coinbase|@reown)\//.test(id)) return "vendor-wallet";
+        },
+      },
+    },
   },
   worker: {
     format: "es",

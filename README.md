@@ -138,3 +138,9 @@ it. The Deno Deploy target is no longer used (Deno Deploy shuts down in
 April 2027).
 
 Deploy: `bun x --bun vite build --mode prod && npx wrangler deploy`
+
+## Bundle Performance Split – Handoff
+
+- **Before:** main chunk gzip size ≈ 168 kB (≈ 543 kB minified), from the issue's prior build; not remeasured here.
+- **After:** not measured in this checkout. `bun run build` fails with `vite: command not found` because `node_modules` is absent; dependency installation/network access is unavailable. Rerun it with the locked dependencies and record the emitted main `index-*.js` gzip size (target < 140 kB), separately from vendor chunks.
+- **Notes:** production builds split React/React DOM/scheduler, TanStack Query, and wagmi/viem/wallet SDKs into `vendor-react`, `vendor-query`, and `vendor-wallet` chunks. The wallet button loads through React lazy/Suspense with a styled, disabled placeholder; RPC diagnostics are lazy-loaded only outside prod mode. Existing styles and `cssCodeSplit: false` remain unchanged, as does dev dependency optimization. The browser smoke test waits for an enabled wallet button so a stalled/broken lazy import cannot pass on the placeholder alone.

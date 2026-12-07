@@ -1,10 +1,14 @@
+import { lazy, Suspense } from "react";
 import { useAccount, useChainId } from "wagmi";
 import { ICONS } from "./iconography.tsx";
 import { PoolDisplay } from "./pool-display.tsx";
-import { ConnectWalletButton } from "./connect-wallet.tsx";
 import { supportedChains } from "../wallet/config.ts";
 import { useStatusMessageState } from "../context/status-message.tsx";
-import { RpcDiagnostics } from "./rpc-diagnostics.tsx";
+import { Button } from "./button.tsx";
+
+const ConnectWalletButton = lazy(() => import("./connect-wallet.tsx").then((module) => ({ default: module.ConnectWalletButton })));
+const RpcDiagnostics =
+  import.meta.env.MODE === "prod" ? null : lazy(() => import("./rpc-diagnostics.tsx").then((module) => ({ default: module.RpcDiagnostics })));
 
 const LogoSpan = () => <span id="header-logo-wrapper">{ICONS.DAO_LOGO}</span>;
 
@@ -27,7 +31,16 @@ export function DashboardPage() {
           </h1>
         </div>
 
-        <ConnectWalletButton />
+        <Suspense
+          fallback={
+            <Button className="wallet-button" disabled aria-busy="true" title="Loading wallet controls...">
+              {ICONS.CONNECT}
+              <span>Connect Wallet</span>
+            </Button>
+          }
+        >
+          <ConnectWalletButton />
+        </Suspense>
       </section>
 
       {/* Status Displays */}
@@ -48,7 +61,11 @@ export function DashboardPage() {
         </section>
       )}
 
-      <RpcDiagnostics />
+      {RpcDiagnostics && (
+        <Suspense fallback={null}>
+          <RpcDiagnostics />
+        </Suspense>
+      )}
 
       {isUnsupportedChain ? (
         <div className="pool-container">

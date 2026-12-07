@@ -42,5 +42,8 @@ test("connect-wallet-visible", async ({ page }) => {
   await page.goto("/");
 
   // Assert the connect trigger renders without clicking it, so no wallet or relay connection is attempted.
-  await expect(page.getByRole("button", { name: /connect/i })).toBeVisible();
+  const connectButton = page.getByRole("button", { name: /connect/i });
+  await expect(connectButton).toBeVisible();
+  // The lazy fallback is disabled; an enabled button proves the wallet module loaded successfully.
+  await expect(connectButton).toBeEnabled();
 });
