@@ -35,9 +35,8 @@ export function getRpcTransportUrls(
   return [...new Set(rpcUrls.map((currentRpcUrl) => getChainRpcUrl(currentRpcUrl, chain.id, localNode)))];
 }
 
-function createRpcTransport(chain: Chain): Transport {
-  const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
-  const rpcTransports = getRpcTransportUrls(chain, { rpcUrl: selectedRpcUrl }).map((rpcUrl) =>
+function createRpcTransport(chain: Chain, rpcUrl: string): Transport {
+  const rpcTransports = getRpcTransportUrls(chain, { rpcUrl }).map((rpcUrl) =>
     http(rpcUrl, {
       batch: !isLocalNode,
       timeout: RPC_TRANSPORT_TIMEOUT_MS,
@@ -48,9 +47,29 @@ function createRpcTransport(chain: Chain): Transport {
   return fallback(rpcTransports, { rank: false });
 }
 
+// Wagmi memoizes clients, so resolve endpoint changes at request time.
+function dynamicRpcTransport(chain: Chain): Transport {
+  return (options) => {
+    let rpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
+    let transport = createRpcTransport(chain, rpcUrl)(options);
+
+    return {
+      ...transport,
+      request: (...args) => {
+        const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
+        if (selectedRpcUrl !== rpcUrl) {
+          transport = createRpcTransport(chain, selectedRpcUrl)(options);
+          rpcUrl = selectedRpcUrl;
+        }
+        return transport.request(...args);
+      },
+    };
+  };
+}
+
 // Anvil doesn't support URLs like http://localhost:8545/31337
 const transports = supportedChains.reduce<TransportsMap>((acc, chain) => {
-  acc[chain.id] = createRpcTransport(chain);
+  acc[chain.id] = dynamicRpcTransport(chain);
   return acc;
 }, {} as TransportsMap);
 

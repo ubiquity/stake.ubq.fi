@@ -1,8 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { anvil, mainnet } from "viem/chains";
 
 import { MAINNET_RPC_FALLBACK_URL, RPC_FALLBACK_URLS, RPC_URL } from "../src/constants/config";
-import { getChainRpcUrl, getRpcTransportUrls } from "../src/wallet/config";
+import { __resetRpcRuntimeForTests, initializeRpcRuntime } from "../src/utils/rpc-runtime";
+import { getChainRpcUrl, getRpcTransportUrls, wagmiConfig } from "../src/wallet/config";
 
 describe("getChainRpcUrl", () => {
   it("appends the chain id to mainnet RPC endpoints", () => {
@@ -57,6 +58,52 @@ describe("getRpcTransportUrls", () => {
     expect(urls[0]).toBe(`${RPC_URL}/1`);
     for (const fallbackUrl of RPC_FALLBACK_URLS) {
       expect(urls).toContain(`${fallbackUrl}/1`);
+    }
+  });
+});
+
+describe("dynamic RPC transport", () => {
+  afterEach(() => {
+    __resetRpcRuntimeForTests();
+  });
+
+  it("uses the selected fallback for the next request on the same cached client", async () => {
+    const requestedUrls: string[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestedUrls.push(String(input));
+        const body = JSON.parse(String(init?.body)) as { id: number } | { id: number }[];
+        const reply = (request: { id: number }) => ({ jsonrpc: "2.0", id: request.id, result: "0x1" });
+        return new Response(JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)), {
+          headers: { "content-type": "application/json" },
+        });
+      }) as typeof fetch
+    );
+
+    try {
+      const client = wagmiConfig.getClient({ chainId: mainnet.id });
+      expect(await client.request({ method: "eth_blockNumber" })).toBe("0x1");
+
+      await initializeRpcRuntime({
+        candidates: [RPC_URL, "https://fallback.example"],
+        expectedChainId: mainnet.id,
+        localNode: false,
+        fetcher: (async (input: RequestInfo | URL) =>
+          new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              result: String(input) === getChainRpcUrl(RPC_URL, mainnet.id) ? "0x2" : "0x1",
+            }),
+            { headers: { "content-type": "application/json" } }
+          )) as typeof fetch,
+      });
+
+      expect(wagmiConfig.getClient({ chainId: mainnet.id })).toBe(client);
+      expect(await client.request({ method: "eth_blockNumber" })).toBe("0x1");
+      expect(requestedUrls).toEqual([getChainRpcUrl(RPC_URL, mainnet.id), "https://fallback.example/1"]);
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 });
