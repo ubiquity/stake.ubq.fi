@@ -3,6 +3,7 @@ import { useReadContracts } from "wagmi";
 
 export function useErc20Token(tokenAddress: `0x${string}` | undefined) {
   const tokenInfo = useReadContracts({
+    allowFailure: false,
     contracts: [
       {
         abi: erc20Abi,
@@ -28,13 +29,13 @@ export function useErc20Token(tokenAddress: `0x${string}` | undefined) {
   return {
     ...tokenInfo,
     data:
-      !tokenAddress || !tokenInfo.data || tokenInfo.data[0].error || tokenInfo.data[1].error || tokenInfo.data[2].error
+      !tokenAddress || !tokenInfo.data
         ? undefined
         : {
             address: tokenAddress,
-            name: tokenInfo.data[0].result,
-            symbol: tokenInfo.data[1].result,
-            decimals: tokenInfo.data[2].result,
+            name: tokenInfo.data[0],
+            symbol: tokenInfo.data[1],
+            decimals: tokenInfo.data[2],
           },
   };
 }

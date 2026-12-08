@@ -102,6 +102,8 @@ cast rpc evm_mine
 | `bun run build` | Production build to `dist/` |
 | `bun run lint` | ESLint over the repo |
 
+For Chromium smoke tests in dev and preview modes, see [Browser smoke tests](docs/testing.md).
+
 ## 🌐 RPC Resolution
 
 Defined in `src/constants/config.ts`:
@@ -142,3 +144,14 @@ it. The Deno Deploy target is no longer used (Deno Deploy shuts down in
 April 2027).
 
 Deploy: `bun x --bun vite build --mode prod && npx wrangler deploy`
+
+## Unit tests
+
+```bash
+bun test
+bun test --watch
+```
+
+Bun preloads `tests/setup.ts` to provide jsdom, jest-dom matchers, and React cleanup.
+Unit tests for config, Button, and PoolDisplay live beside the source in `__tests__`
+directories and use mocked contract hooks; no network, wallet, or RPC is required.
