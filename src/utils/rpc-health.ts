@@ -47,38 +47,38 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
 
   const controller = new AbortController();
   let timedOut = false;
-  // Also bound fetchers and response bodies that do not react to AbortSignal.
-  const aborted = new Promise<never>((_resolve, reject) => {
-    controller.signal.addEventListener("abort", () => reject(new Error("Health check was aborted")), { once: true });
-  });
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
   const onCallerAbort = () => controller.abort();
   signal?.addEventListener("abort", onCallerAbort);
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new Error("Health check was aborted"));
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+  });
 
   try {
-    const response = await Promise.race([
-      fetcher(rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "eth_chainId",
-          params: [],
-        }),
-        signal: controller.signal,
-      }),
+    // Include decoding in the race even when an injected fetcher ignores abort.
+    const payload: unknown = await Promise.race([
+      (async () => {
+        const response = await fetcher(rpcUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "eth_chainId",
+            params: [],
+          }),
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })(),
       aborted,
     ]);
-
-    if (!response.ok) {
-      return { status: "unreachable", rpcUrl, latencyMs: elapsed(), error: `HTTP ${response.status}` };
-    }
-
-    const payload: unknown = await Promise.race([response.json(), aborted]);
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       return { status: "rpc-error", rpcUrl, latencyMs: elapsed(), error: "Invalid JSON-RPC response" };
     }
@@ -119,5 +119,6 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onCallerAbort);
+    if (onAbort) controller.signal.removeEventListener("abort", onAbort);
   }
 }

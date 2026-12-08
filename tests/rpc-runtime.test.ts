@@ -58,6 +58,31 @@ describe("initializeRpcRuntime", () => {
     expect(state.recentErrorCount).toBe(1);
   });
 
+  it("tries the next candidate after a headers-only response with a never-ending body", async () => {
+    const probed: string[] = [];
+    const response = new Response(new ReadableStream<Uint8Array>());
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      probed.push(url);
+      return url.startsWith("https://primary.example") ? response : jsonResponse({ jsonrpc: "2.0", id: 1, result: "0x1" });
+    }) as typeof fetch;
+
+    await initializeRpcRuntime({
+      candidates: ["https://primary.example", "https://fallback.example"],
+      expectedChainId: 1,
+      localNode: false,
+      fetcher,
+    });
+
+    const state = getRpcRuntimeState();
+    expect(response.bodyUsed).toBe(true);
+    expect(probed).toEqual(["https://primary.example/1", "https://fallback.example/1"]);
+    expect(state.resolvedRpcUrl).toBe("https://fallback.example");
+    expect(state.lastStatus).toBe("healthy");
+    expect(state.recentErrorCount).toBe(1);
+    expect(state.initialized).toBe(true);
+  });
+
   it("keeps the primary and counts every failure when no candidate is healthy", async () => {
     await initializeRpcRuntime({
       candidates: ["https://primary.example", "https://fallback.example"],
