@@ -33,6 +33,12 @@ describe("validateRpcUrl", () => {
     expect(validateRpcUrl("   ").reason).toContain("empty");
   });
 
+  it("rejects URLs that browsers repair or resolve to a different origin", () => {
+    for (const value of ["https:rpc.example", "https:/rpc.example", "https:///rpc.example", "/\\rpc.example", "/rpc\n/1", "https://user@rpc.example"]) {
+      expect(validateRpcUrl(value).valid).toBe(false);
+    }
+  });
+
   it("mirrors validation through isValidRpcUrl", () => {
     expect(isValidRpcUrl("https://rpc.ubq.fi")).toBe(true);
     expect(isValidRpcUrl("/rpc")).toBe(true);
@@ -45,6 +51,11 @@ describe("getChainRpcUrl", () => {
   it("appends the chain id outside local-node mode", () => {
     expect(getChainRpcUrl("https://rpc.ubq.fi", 1, false)).toBe("https://rpc.ubq.fi/1");
     expect(getChainRpcUrl("https://rpc.ubq.fi/", 1, false)).toBe("https://rpc.ubq.fi/1");
+  });
+
+  it("appends the chain to a root-relative base without creating a protocol-relative URL", () => {
+    expect(getChainRpcUrl("/", 1, false)).toBe("/1");
+    expect(getChainRpcUrl("/?key=abc", 1, false)).toBe("/1?key=abc");
   });
 
   it("keeps local-node URLs raw and unsuffixed", () => {

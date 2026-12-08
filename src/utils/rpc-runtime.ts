@@ -1,4 +1,4 @@
-import { getChainRpcUrl, isLocalNode, LOCAL_NODE_CHAIN_ID, RPC_FALLBACK_URLS, RPC_URL } from "../constants/config";
+import { getChainRpcUrl, isLocalNode, LOCAL_NODE_CHAIN_ID, LOCAL_NODE_RPC_URL, RPC_FALLBACK_URLS, RPC_URL } from "../constants/config";
 import { DEFAULT_RPC_HEALTH_TIMEOUT_MS, rpcHealthCheck, type RpcHealthStatus } from "./rpc-health";
 
 export type RpcRuntimeState = {
@@ -60,7 +60,8 @@ export async function initializeRpcRuntime(options: InitializeRpcRuntimeOptions 
   const currentGeneration = ++generation;
   const localNode = options.localNode ?? isLocalNode;
   const expectedChainId = options.expectedChainId ?? (localNode ? LOCAL_NODE_CHAIN_ID : MAINNET_CHAIN_ID);
-  const candidates = [...new Set(options.candidates ?? [RPC_URL, ...RPC_FALLBACK_URLS])].filter((candidate) => candidate.length > 0);
+  const configuredCandidates = localNode ? [LOCAL_NODE_RPC_URL] : (options.candidates ?? [RPC_URL, ...RPC_FALLBACK_URLS]);
+  const candidates = [...new Set(configuredCandidates)].filter((candidate) => candidate.length > 0);
   const primaryRpcUrl = candidates[0] ?? RPC_URL;
 
   publish({ ...createInitialState(), resolvedRpcUrl: primaryRpcUrl });

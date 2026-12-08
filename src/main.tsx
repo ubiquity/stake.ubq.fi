@@ -1,7 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { WagmiProvider } from "wagmi";
-import App from "./App.tsx";
 import { grid } from "./the-grid";
 import { ToastProvider } from "./ui/toast";
 import { QueryProvider } from "./context/query-provider";
@@ -23,8 +22,9 @@ const root = createRoot(rootElement);
 
 async function bootstrap() {
   await initializeRpcRuntime();
-  // The wallet config reads the resolved RPC selection, so it must load after initialization.
+  // App also imports the wallet config; both must load after the RPC selection is ready.
   const { wagmiConfig } = await import("./wallet/config.ts");
+  const { default: App } = await import("./App.tsx");
 
   root.render(
     <StrictMode>

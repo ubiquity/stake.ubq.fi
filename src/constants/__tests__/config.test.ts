@@ -75,6 +75,24 @@ describe("resolveRpcConfig", () => {
     expect(publicResolved.fallbackRpcUrls).toEqual([]);
   });
 
+  it("warns about explicitly empty overrides and retains mode-specific defaults", () => {
+    for (const mode of ["dev", "prod"]) {
+      const warnings: string[] = [];
+      const resolved = resolveRpcConfig({
+        mode,
+        hostname: "stake.ubq.fi",
+        origin: "https://stake.ubq.fi",
+        envRpcUrl: "",
+        warn: (message) => warnings.push(message),
+      });
+
+      expect(resolved.rpcUrl).toBe(mode === "dev" ? MAINNET_RPC_FALLBACK_URL : "https://stake.ubq.fi/rpc");
+      expect(resolved.source).toBe("default");
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("invalid VITE_RPC_URL");
+    }
+  });
+
   it("warns and falls back when VITE_RPC_URL is invalid", () => {
     const warnings: string[] = [];
     const resolved = resolveRpcConfig({

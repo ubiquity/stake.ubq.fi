@@ -21,15 +21,10 @@ export type RpcHealthCheckOptions = {
 /** Short bounded probe timeout so startup is never blocked by a dead endpoint. */
 export const DEFAULT_RPC_HEALTH_TIMEOUT_MS = 1_500;
 
-type RpcResponsePayload = {
-  error?: { message?: string };
-  result?: unknown;
-};
-
 const parseChainId = (value: unknown): { chainId: number; chainIdHex: string } | null => {
-  if (typeof value !== "string" || !value.startsWith("0x")) return null;
+  if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) return null;
   const parsed = Number.parseInt(value.slice(2), 16);
-  if (!Number.isFinite(parsed)) return null;
+  if (!Number.isSafeInteger(parsed)) return null;
   return { chainId: parsed, chainIdHex: value };
 };
 
@@ -52,6 +47,10 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
 
   const controller = new AbortController();
   let timedOut = false;
+  // Also bound fetchers and response bodies that do not react to AbortSignal.
+  const aborted = new Promise<never>((_resolve, reject) => {
+    controller.signal.addEventListener("abort", () => reject(new Error("Health check was aborted")), { once: true });
+  });
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -60,28 +59,39 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
   signal?.addEventListener("abort", onCallerAbort);
 
   try {
-    const response = await fetcher(rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "eth_chainId",
-        params: [],
+    const response = await Promise.race([
+      fetcher(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "eth_chainId",
+          params: [],
+        }),
+        signal: controller.signal,
       }),
-      signal: controller.signal,
-    });
+      aborted,
+    ]);
 
     if (!response.ok) {
       return { status: "unreachable", rpcUrl, latencyMs: elapsed(), error: `HTTP ${response.status}` };
     }
 
-    const payload = (await response.json()) as RpcResponsePayload;
-    if (payload.error) {
-      return { status: "rpc-error", rpcUrl, latencyMs: elapsed(), error: payload.error.message ?? "RPC responded with an error" };
+    const payload: unknown = await Promise.race([response.json(), aborted]);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return { status: "rpc-error", rpcUrl, latencyMs: elapsed(), error: "Invalid JSON-RPC response" };
+    }
+    if ("error" in payload) {
+      const rpcError = payload.error;
+      const message =
+        rpcError && typeof rpcError === "object" && "message" in rpcError && typeof rpcError.message === "string"
+          ? rpcError.message
+          : "RPC responded with an error";
+      return { status: "rpc-error", rpcUrl, latencyMs: elapsed(), error: message };
     }
 
-    const parsed = parseChainId(payload.result);
+    const parsed = parseChainId("result" in payload ? payload.result : undefined);
     if (!parsed) {
       return { status: "rpc-error", rpcUrl, latencyMs: elapsed(), error: "Invalid eth_chainId response" };
     }
@@ -99,7 +109,7 @@ export async function rpcHealthCheck(rpcUrl: string, options: RpcHealthCheckOpti
 
     return { status: "healthy", rpcUrl, chainId: parsed.chainId, chainIdHex: parsed.chainIdHex, latencyMs: elapsed() };
   } catch (error) {
-    const status: RpcHealthStatus = timedOut ? "timeout" : signal?.aborted ? "aborted" : "unreachable";
+    const status: RpcHealthStatus = timedOut ? "timeout" : signal?.aborted ? "aborted" : error instanceof SyntaxError ? "rpc-error" : "unreachable";
     return {
       status,
       rpcUrl,
