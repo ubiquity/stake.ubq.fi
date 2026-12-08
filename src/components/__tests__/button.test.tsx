@@ -11,24 +11,29 @@ describe("Button", () => {
       </Button>
     );
 
-    const button = screen.getByRole("button", { name: "Stake" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Stake" });
 
-    expect(button.disabled).toBe(true);
-    expect(button.className).toContain("action-button");
-    expect(button.type).toBe("button");
+    expect(button).toBeDisabled();
+    expect(button).toHaveClass("action-button");
+    expect(button).toHaveAttribute("type", "button");
   });
 
-  it("shows loading text and disables interaction while loading", () => {
-    render(
+  it("disables while loading and restores the enabled button afterward", () => {
+    const { rerender } = render(
       <Button isLoading isLoadingText="Approving..." type="button">
         Approve
       </Button>
     );
 
-    const button = screen.getByRole("button", { name: "Approving..." }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Approving..." });
 
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toContain("Approving...");
-    expect(button.querySelector(".button-spinner")).toBeTruthy();
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent("Approving...");
+    expect(button.querySelector(".button-spinner")).toBeInTheDocument();
+
+    rerender(<Button type="button">Approve</Button>);
+
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(button.querySelector(".button-spinner")).not.toBeInTheDocument();
   });
 });

@@ -35,17 +35,18 @@ export function getRpcTransportUrls(
   return [...new Set(rpcUrls.map((currentRpcUrl) => getChainRpcUrl(currentRpcUrl, chain.id, localNode)))];
 }
 
-function createRpcTransport(chain: Chain): Transport {
+export function createRpcTransport(chain: Chain, options: Parameters<typeof getRpcTransportUrls>[1] = {}): Transport {
   const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
-  const rpcTransports = getRpcTransportUrls(chain, { rpcUrl: selectedRpcUrl }).map((rpcUrl) =>
+  const transportFactories: Transport[] = getRpcTransportUrls(chain, { rpcUrl: selectedRpcUrl, ...options }).map((rpcUrl) =>
     http(rpcUrl, {
-      batch: !isLocalNode,
+      batch: !(options.localNode ?? isLocalNode),
       timeout: RPC_TRANSPORT_TIMEOUT_MS,
     })
   );
 
-  if (rpcTransports.length === 1) return rpcTransports[0];
-  return fallback(rpcTransports, { rank: false });
+  if (transportFactories.length === 1) return transportFactories[0];
+  // viem initializes each factory with the client's parameters when building the fallback.
+  return fallback(transportFactories, { rank: false });
 }
 
 // Anvil doesn't support URLs like http://localhost:8545/31337

@@ -102,15 +102,21 @@ cast rpc evm_mine
 | `bun run build` | Production build to `dist/` |
 | `bun run lint` | ESLint over the repo |
 
+For Chromium smoke tests in dev and preview modes, see [Browser smoke tests](docs/testing.md).
+
 ## 🌐 RPC Resolution
 
 Defined in `src/constants/config.ts`:
 
-1. If `VITE_RPC_URL` env var is set → use it directly.
-2. Else if development build or hostname includes `.deno.dev` (preview) → `https://rpc.ubq.fi`.
-3. Else in production build → relative `/rpc` (can be reverse‑proxied / cached).
+`local-node` mode is always pinned to `http://localhost:8545` (Anvil chain 31337), ignores `VITE_RPC_URL` overrides, and never uses public fallbacks or chain ID suffixes.
 
-`local-node` mode adds the Anvil chain (31337) and uses the raw `RPC_URL` (no chain ID suffix) for all chains.
+Outside `local-node` mode:
+
+1. A valid `VITE_RPC_URL` overrides the default. Use an absolute HTTP(S) URL without embedded credentials or an origin-relative path such as `/rpc`. Invalid values log a warning and use the mode default.
+2. `dev` mode and Deno Deploy previews (`.deno.dev` / `.deno.net`) default to `https://rpc.ubq.fi`.
+3. Production defaults to origin-relative `/rpc` (can be reverse-proxied / cached).
+
+Startup probes `eth_chainId` with a 1.5-second timeout, including response-body reads, and selects the first healthy mainnet endpoint, falling back to `https://rpc.ubq.fi` when needed. Probes use the chain-suffixed URL (`/1`) outside `local-node` mode. If no endpoint is available, the app still starts with a readable warning; an unavailable Anvil node never redirects to mainnet. RPC transports also have a 2-second request timeout.
 
 ## 📦 Production Build & Deploy
 
@@ -138,3 +144,14 @@ it. The Deno Deploy target is no longer used (Deno Deploy shuts down in
 April 2027).
 
 Deploy: `bun x --bun vite build --mode prod && npx wrangler deploy`
+
+## Unit tests
+
+```bash
+bun test
+bun test --watch
+```
+
+Bun preloads `tests/setup.ts` to provide jsdom, jest-dom matchers, and React cleanup.
+Unit tests for config, Button, and PoolDisplay live beside the source in `__tests__`
+directories and use mocked contract hooks; no network, wallet, or RPC is required.
