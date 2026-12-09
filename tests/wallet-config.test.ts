@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { createPublicClient } from "viem";
 import { anvil, mainnet } from "viem/chains";
 
 import { MAINNET_RPC_FALLBACK_URL, RPC_FALLBACK_URLS, RPC_URL } from "../src/constants/config";
 import { __resetRpcRuntimeForTests, initializeRpcRuntime } from "../src/utils/rpc-runtime";
-import { getChainRpcUrl, getRpcTransportUrls, wagmiConfig } from "../src/wallet/config";
+import { createRpcTransport, getChainRpcUrl, getRpcTransportUrls, wagmiConfig } from "../src/wallet/config";
 
 describe("getChainRpcUrl", () => {
   it("appends the chain id to mainnet RPC endpoints", () => {
@@ -102,6 +103,47 @@ describe("dynamic RPC transport", () => {
       expect(wagmiConfig.getClient({ chainId: mainnet.id })).toBe(client);
       expect(await client.request({ method: "eth_blockNumber" })).toBe("0x1");
       expect(requestedUrls).toEqual([getChainRpcUrl(RPC_URL, mainnet.id), "https://fallback.example/1"]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
+describe("createRpcTransport", () => {
+  it("constructs a two-endpoint client and uses the fallback when the primary fails", async () => {
+    const primaryUrl = "https://primary.example/1";
+    const fallbackUrl = "https://fallback.example/1";
+    const requestedUrls: string[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url === primaryUrl) return new Response("Primary unavailable", { status: 503 });
+        if (url !== fallbackUrl) throw new Error(`Unexpected RPC URL: ${url}`);
+
+        const body = JSON.parse(String(init?.body));
+        const reply = ({ id }: { id: number }) => ({ jsonrpc: "2.0", id, result: "0x1" });
+        return Response.json(Array.isArray(body) ? body.map(reply) : reply(body));
+      }) as typeof fetch
+    );
+
+    try {
+      const client = createPublicClient({
+        chain: mainnet,
+        transport: (params) => {
+          const transport = createRpcTransport(mainnet, {
+            rpcUrl: "https://primary.example",
+            fallbackUrls: ["https://fallback.example"],
+            localNode: false,
+          })(params);
+
+          expect(transport.config.type).toBe("fallback");
+          return transport;
+        },
+      });
+
+      expect(await client.request({ method: "eth_chainId" })).toBe("0x1");
+      expect(requestedUrls).toEqual([primaryUrl, fallbackUrl]);
     } finally {
       fetchSpy.mockRestore();
     }

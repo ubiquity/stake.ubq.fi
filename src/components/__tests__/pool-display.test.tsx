@@ -115,13 +115,13 @@ describe("PoolDisplay", () => {
   it("maps pool, wallet, and reward data into the rendered summary", async () => {
     const { PoolDisplay } = await loadPoolDisplay();
 
-    render(<PoolDisplay poolId={1n} />);
+    render(<PoolDisplay />);
 
-    expect(screen.getByText("Liquidity Token Pool")).toBeTruthy();
-    expect(screen.getByText("Total Staked: 200 LPT")).toBeTruthy();
-    expect(screen.getByText(/Your Stake: 50 LPT/)).toBeTruthy();
-    expect(screen.getByText(/25\.00% of pool/)).toBeTruthy();
-    expect(screen.getByText(/Pending Rewards:/).textContent).toContain("2.50 UBQ");
-    expect(screen.getByText("Reward Per Day: 447.94 UBQ")).toBeTruthy();
+    expect(screen.getByText("Liquidity Token Pool")).toBeInTheDocument();
+    expect(screen.getByText("Total Staked: 200 LPT")).toBeInTheDocument();
+    expect(screen.getByText(/Your Stake: 50 LPT/)).toBeInTheDocument();
+    expect(screen.getByText(/25\.00% of pool/)).toBeInTheDocument();
+    expect(screen.getByText(/Pending Rewards:/)).toHaveTextContent("2.50 UBQ");
+    expect(screen.getByText("Reward Per Day: 447.94 UBQ")).toBeInTheDocument();
   });
 });

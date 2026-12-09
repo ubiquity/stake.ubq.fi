@@ -1,13 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { WagmiProvider } from "wagmi";
-import App from "./App.tsx";
 import { grid } from "./the-grid";
-import { StatusMessageProvider } from "./context/status-message.tsx";
+import { ToastProvider } from "./ui/toast";
+import { QueryProvider } from "./context/query-provider";
+import "./css/toast.css";
 import { initializeRpcRuntime } from "./utils/rpc-runtime";
-
-const queryClient = new QueryClient();
 
 const rootElement = document.getElementById("root");
 const gridElement = document.getElementById("grid");
@@ -24,18 +22,19 @@ const root = createRoot(rootElement);
 
 async function bootstrap() {
   await initializeRpcRuntime();
-  // The wallet config reads the resolved RPC selection, so it must load after initialization.
+  // App also imports the wallet config; both must load after the RPC selection is ready.
   const { wagmiConfig } = await import("./wallet/config.ts");
+  const { default: App } = await import("./App.tsx");
 
   root.render(
     <StrictMode>
-      <WagmiProvider config={wagmiConfig}>
-        <QueryClientProvider client={queryClient}>
-          <StatusMessageProvider>
+      <ToastProvider>
+        <WagmiProvider config={wagmiConfig}>
+          <QueryProvider>
             <App />
-          </StatusMessageProvider>
-        </QueryClientProvider>
-      </WagmiProvider>
+          </QueryProvider>
+        </WagmiProvider>
+      </ToastProvider>
     </StrictMode>
   );
 }

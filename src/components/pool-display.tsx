@@ -97,10 +97,9 @@ export function PoolDisplay({ poolId = 0n }: PoolDisplayProps) {
     userAddress: address,
     lpToken: lpTokenInfo.data,
     isConnected,
-    onTransactionComplete: () => {
+    onTransactionComplete: async () => {
       setCurrentWriteAction(WRITE_ACTION.NONE);
-      poolInfo.refetch();
-      staking.refetchAll();
+      await Promise.all([poolInfo.refetch(), staking.refetchAll()]);
     },
   });
 

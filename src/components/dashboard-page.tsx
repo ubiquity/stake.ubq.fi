@@ -3,7 +3,6 @@ import { ICONS } from "./iconography.tsx";
 import { PoolDisplay } from "./pool-display.tsx";
 import { ConnectWalletButton } from "./connect-wallet.tsx";
 import { supportedChains } from "../wallet/config.ts";
-import { useStatusMessageState } from "../context/status-message.tsx";
 import { RpcDiagnostics } from "./rpc-diagnostics.tsx";
 
 const LogoSpan = () => <span id="header-logo-wrapper">{ICONS.DAO_LOGO}</span>;
@@ -11,7 +10,6 @@ const LogoSpan = () => <span id="header-logo-wrapper">{ICONS.DAO_LOGO}</span>;
 export function DashboardPage() {
   const { isConnected } = useAccount();
   const chainId = useChainId();
-  const { successMessage, errorMessage } = useStatusMessageState();
 
   const isUnsupportedChain = isConnected && chainId && !supportedChains.some((c) => c.id === chainId);
 
@@ -29,24 +27,6 @@ export function DashboardPage() {
 
         <ConnectWalletButton />
       </section>
-
-      {/* Status Displays */}
-      {errorMessage && (
-        <section id="error-message-wrapper">
-          <div className="status-message">
-            {ICONS.WARNING}
-            <span>{errorMessage}</span>
-          </div>
-        </section>
-      )}
-      {successMessage && (
-        <section id="success-message-wrapper">
-          <div className="status-message">
-            {ICONS.SUCCESS}
-            <span>{successMessage}</span>
-          </div>
-        </section>
-      )}
 
       <RpcDiagnostics />
 

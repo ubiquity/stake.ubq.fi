@@ -35,30 +35,32 @@ export function getRpcTransportUrls(
   return [...new Set(rpcUrls.map((currentRpcUrl) => getChainRpcUrl(currentRpcUrl, chain.id, localNode)))];
 }
 
-function createRpcTransport(chain: Chain, rpcUrl: string): Transport {
-  const rpcTransports = getRpcTransportUrls(chain, { rpcUrl }).map((rpcUrl) =>
+export function createRpcTransport(chain: Chain, options: Parameters<typeof getRpcTransportUrls>[1] = {}): Transport {
+  const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
+  const transportFactories: Transport[] = getRpcTransportUrls(chain, { rpcUrl: selectedRpcUrl, ...options }).map((rpcUrl) =>
     http(rpcUrl, {
-      batch: !isLocalNode,
+      batch: !(options.localNode ?? isLocalNode),
       timeout: RPC_TRANSPORT_TIMEOUT_MS,
     })
   );
 
-  if (rpcTransports.length === 1) return rpcTransports[0];
-  return fallback(rpcTransports, { rank: false });
+  if (transportFactories.length === 1) return transportFactories[0];
+  // viem initializes each factory with the client's parameters when building the fallback.
+  return fallback(transportFactories, { rank: false });
 }
 
 // Wagmi memoizes clients, so resolve endpoint changes at request time.
 function dynamicRpcTransport(chain: Chain): Transport {
   return (options) => {
     let rpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
-    let transport = createRpcTransport(chain, rpcUrl)(options);
+    let transport = createRpcTransport(chain, { rpcUrl })(options);
 
     return {
       ...transport,
       request: (...args) => {
         const selectedRpcUrl = getResolvedRpcBaseUrl() || RPC_URL;
         if (selectedRpcUrl !== rpcUrl) {
-          transport = createRpcTransport(chain, selectedRpcUrl)(options);
+          transport = createRpcTransport(chain, { rpcUrl: selectedRpcUrl })(options);
           rpcUrl = selectedRpcUrl;
         }
         return transport.request(...args);
