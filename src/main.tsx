@@ -1,9 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { WagmiProvider } from "wagmi";
 import { grid } from "./the-grid";
 import { ToastProvider } from "./ui/toast";
-import { QueryProvider } from "./context/query-provider";
 import "./css/toast.css";
 import { initializeRpcRuntime } from "./utils/rpc-runtime";
 
@@ -22,18 +20,19 @@ const root = createRoot(rootElement);
 
 async function bootstrap() {
   await initializeRpcRuntime();
-  // App also imports the wallet config; both must load after the RPC selection is ready.
-  const { wagmiConfig } = await import("./wallet/config.ts");
+  // The wallet providers (and the app) load only after the RPC selection is
+  // ready: the wagmi config resolves RPC endpoints at import time, and
+  // keeping the providers out of the static import graph keeps `wagmi` /
+  // `viem` / `@tanstack/react-query` out of the bootstrap chunk.
+  const { Providers } = await import("./providers.tsx");
   const { default: App } = await import("./App.tsx");
 
   root.render(
     <StrictMode>
       <ToastProvider>
-        <WagmiProvider config={wagmiConfig}>
-          <QueryProvider>
-            <App />
-          </QueryProvider>
-        </WagmiProvider>
+        <Providers>
+          <App />
+        </Providers>
       </ToastProvider>
     </StrictMode>
   );
