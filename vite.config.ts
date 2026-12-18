@@ -13,6 +13,19 @@ export default defineConfig({
   build: {
     cssCodeSplit: false,
     outDir: "dist",
+    rollupOptions: {
+      output: {
+        // Split stable vendor code into cacheable chunks so app changes do
+        // not invalidate the wallet/query/react bundles (issue #7).
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "vendor-react";
+          if (id.includes("node_modules/@tanstack/")) return "vendor-query";
+          if (/node_modules\/(wagmi|viem|@wagmi|abitype|ox)\//.test(id)) return "vendor-wallet";
+          return undefined;
+        },
+      },
+    },
   },
   worker: {
     format: "es",
